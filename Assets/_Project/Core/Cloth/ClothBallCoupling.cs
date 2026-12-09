@@ -17,7 +17,7 @@ namespace Fifini.Core.Cloth
     /// <see cref="ClothSettings.ImpactAbsorption"/> (0..1) is the fraction of the ball's incoming normal speed the
     /// net dissipates: after the impulse, the ball may rebound out of the net with at most
     /// <c>(1 − ImpactAbsorption) × incoming normal speed</c>. Sliding along the net is opposed by Coulomb friction
-    /// (<see cref="Friction"/> × normal impulse).
+    /// (<see cref="Friction"/> × normal impulse), and each contact step removes <c>ImpactAbsorption</c> of the ball's spin.
     /// </summary>
     public sealed class ClothBallCoupling : IDisposable
     {
@@ -115,6 +115,9 @@ namespace Fifini.Core.Cloth
 
             if (!float.IsFinite(j.X) || !float.IsFinite(j.Y) || !float.IsFinite(j.Z)) return;
             Ball.ApplyImpulse(j);
+            // The mesh also grips the ball's surface: remove the same fraction of its spin as of its normal speed, so
+            // a rolling ball stopped by the net cannot drive itself on (spin–slip friction on the grass) under the net.
+            if (jLen > 1e-9f) Ball.State.AngularVelocity *= 1f - absorption;
             LastImpulse = j;
             ImpulseApplied?.Invoke(j);
         }

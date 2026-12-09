@@ -106,7 +106,8 @@ namespace Fifini.Core.Tests
         }
 
         static (float minZ, Vector3 finalPos, Vector3 finalVel, float maxImpulse) ShootIntoNet(Vector3 start, Vector3 velocity,
-                                                                                              float seconds = 2.5f)
+                                                                                              float seconds = 2.5f,
+                                                                                              Vector3 spin = default)
         {
             var env = new PhysicsEnvironment();
             var net = ClothLayouts.CreateGoalNet("net", new GoalNetSpec(), ClothPresets.GoalNet(), env);
@@ -115,7 +116,7 @@ namespace Fifini.Core.Tests
 
             var ball = new BallSimulator(new BallParams(), env);
             ball.Place(start);
-            ball.Kick(velocity, Vector3.Zero);
+            ball.Kick(velocity, spin);
             using var coupling = new ClothBallCoupling(net, ball);
 
             float minZ = float.MaxValue, maxImpulse = 0f;
@@ -154,6 +155,56 @@ namespace Fifini.Core.Tests
             Assert.True(MathF.Abs(pos.X) < PitchGeometry.GoalWidth / 2f + 0.2f, $"ball left the goal sideways: {pos}");
             Assert.True(vel.Length() < 1.5f, $"ball should be stopped by the net: v = {vel}");
             Assert.True(maxImpulse > 0.5f, "the net should push back on the ball");
+        }
+
+        static Vector3 RollingSpin(Vector3 velocity, float radius) =>
+            Vector3.Cross(Vector3.UnitY, velocity) / radius; // ω = n × v / r for a ball rolling on the ground
+
+        [Theory]
+        [InlineData(0f, 0.11f)]
+        [InlineData(0f, 0.15f)]
+        [InlineData(-2f, 0.11f)]
+        public void RollingBallIsCaughtAndCannotDriveItselfUnderTheNet(float x, float y)
+        {
+            // Regression: the net used to stop the ball's centre but keep its rolling spin; with spin–slip friction on
+            // the grass the spin turned back into forward speed and the ball crept under the pegged bottom edge.
+            var v = new Vector3(0f, 0f, -25f);
+            float r = new BallParams().Radius;
+            var (minZ, pos, vel, _) = ShootIntoNet(new Vector3(x, y, 1.0f), v, 2.5f, RollingSpin(v, r));
+            _out.WriteLine($"rolling x={x} y={y}: deepest z = {minZ:F3}, final pos = {pos}, final vel = {vel}");
+            Assert.True(minZ > -(PitchGeometry.GoalDepthBottom + r), $"ball went through the net: deepest z = {minZ}");
+            // This test is about not passing through the net. A ball that hits the pegged bottom edge may roll a little
+            // back out over the line (allowed rebound = 1 − ImpactAbsorption), but never behind the net.
+            Assert.True(pos.Z < 0.5f && pos.Z > -(PitchGeometry.GoalDepthBottom + r), $"ball should end in or at the goal: {pos}");
+            Assert.True(vel.Length() < 1.5f, $"ball should be stopped: v = {vel}");
+        }
+
+        [Fact]
+        public void NetContactRemovesTheBallsSpinWithItsNormalSpeed()
+        {
+            var env = new PhysicsEnvironment();
+            var net = ClothLayouts.CreateGoalNet("net", new GoalNetSpec(), ClothPresets.GoalNet(), env);
+            for (int i = 0; i < 240; i++) net.Step(Dt, i * Dt);
+            var ball = new BallSimulator(new BallParams(), env);
+            var v = new Vector3(0f, 0f, -25f);
+            ball.Place(new Vector3(0f, 1.2f, 1f));
+            ball.Kick(v, RollingSpin(v, ball.Params.Radius));
+            using var coupling = new ClothBallCoupling(net, ball);
+            float absorption = net.Settings.ImpactAbsorption;
+            for (int i = 0; i < 120; i++)
+            {
+                ball.Step(Dt, i * Dt);
+                float spinBefore = ball.State.AngularVelocity.Length();
+                net.Step(Dt, i * Dt);
+                if (coupling.LastImpulse.Length() > 1e-6f)
+                {
+                    float spinAfter = ball.State.AngularVelocity.Length();
+                    Assert.True(spinAfter <= spinBefore * (1f - absorption) + 1e-3f,
+                                $"spin should drop with the impulse: {spinBefore} → {spinAfter}");
+                    return;
+                }
+            }
+            Assert.True(false, "ball never touched the net");
         }
 
         [Fact]

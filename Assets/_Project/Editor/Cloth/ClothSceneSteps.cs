@@ -76,7 +76,6 @@ namespace Fifini.EditorTools.Cloth
             var cloth = net.AddComponent<GoalNetCloth>();
             cloth.Setup(ClothPresetSlot.Net, "goal-net");
             cloth.Configure(new GoalNetSpec());
-            if (ctx.TryGet(SceneKeys.Ball, out var ball)) cloth.BallObject = ball;
 
             var renderer = net.AddComponent<ClothMeshRenderer>();
             renderer.Source = cloth;

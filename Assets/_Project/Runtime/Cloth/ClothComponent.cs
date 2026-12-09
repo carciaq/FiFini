@@ -46,6 +46,8 @@ namespace Fifini.Runtime.Cloth
 
         SimulationHost _host;
         bool _registered;
+        bool _presetApplied;
+        bool _scaleWarned;
         Vector3[] _pinLocal;
         Matrix4x4 _lastMatrix;
 
@@ -61,8 +63,8 @@ namespace Fifini.Runtime.Cloth
         protected virtual void OnEnable()
         {
             _host = Application.isPlaying ? SimulationHost.Find() : null;
-            if (_host != null && presetAsset != null && _host.Settings != null)
-                presetAsset.ApplyTo(Slot(_host.Settings));
+            _presetApplied = false;
+            TryApplyPresetAsset();
 
             Rebuild();
 
@@ -78,10 +80,14 @@ namespace Fifini.Runtime.Cloth
 
         protected virtual void Start()
         {
-            if (Application.isPlaying && !_registered && _host != null && _host.Clock != null) Register();
+            if (!Application.isPlaying) return;
+            TryApplyPresetAsset(); // the host may not have been awake in OnEnable
+            if (!_registered && _host != null && _host.Clock != null) Register();
         }
 
-        protected virtual void OnDisable()
+        protected virtual void OnDisable() => Unregister();
+
+        void Unregister()
         {
             if (_registered && _host != null)
             {
@@ -89,6 +95,29 @@ namespace Fifini.Runtime.Cloth
                 _host.Advanced -= OnHostAdvanced;
             }
             _registered = false;
+        }
+
+        void TryApplyPresetAsset()
+        {
+            if (_presetApplied || presetAsset == null || _host == null || _host.Settings == null) return;
+            presetAsset.ApplyTo(Slot(_host.Settings));
+            _presetApplied = true;
+        }
+
+        /// <summary>
+        /// Position and rotation of the transform without scale: the cloth keeps its rest lengths in metres. The mesh is
+        /// still written in local space, so a scaled parent only affects where it is drawn, not the simulation.
+        /// </summary>
+        Matrix4x4 RigidMatrix()
+        {
+            Vector3 scale = transform.lossyScale;
+            if (!_scaleWarned && (Mathf.Abs(scale.x - 1f) > 1e-3f || Mathf.Abs(scale.y - 1f) > 1e-3f || Mathf.Abs(scale.z - 1f) > 1e-3f))
+            {
+                _scaleWarned = true;
+                Debug.LogWarning($"[FiFini] {name}: cloth transforms should have scale 1 (got {scale}); the scale is ignored " +
+                                 "by the simulation. Change the cloth's size parameters instead.", this);
+            }
+            return Matrix4x4.TRS(transform.position, transform.rotation, Vector3.one);
         }
 
         void Register()
@@ -112,14 +141,14 @@ namespace Fifini.Runtime.Cloth
         public void Rebuild()
         {
             bool wasRegistered = _registered;
-            if (wasRegistered) OnDisable();
+            if (wasRegistered) Unregister();
 
             var settings = CurrentSettings();
             var env = _host != null && _host.Settings != null ? _host.Settings.Physics : new PhysicsEnvironment();
             var cloth = CreateCloth(settings, env);
             if (cloth == null) return;
             cloth.RecomputeNormalsEachStep = false; // once per frame, in OnHostAdvanced
-            Matrix4x4 m = transform.localToWorldMatrix;
+            Matrix4x4 m = RigidMatrix();
             cloth.ApplyRigidTransform(ToNumerics(m));
             Cloth = cloth;
             _lastMatrix = m;
@@ -158,7 +187,7 @@ namespace Fifini.Runtime.Cloth
 
         void FollowTransform()
         {
-            Matrix4x4 m = transform.localToWorldMatrix;
+            Matrix4x4 m = RigidMatrix();
             if (m == _lastMatrix) return;
             _lastMatrix = m;
             var cloth = Cloth;
