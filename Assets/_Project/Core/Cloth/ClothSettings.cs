@@ -35,6 +35,13 @@ namespace Fifini.Core.Cloth
         /// <summary>Fraction of the ball's momentum absorbed per contact (nets are very absorbent).</summary>
         public float ImpactAbsorption = 0.5f;
 
+        /// <summary>
+        /// Long-range attachments: a free particle may not get farther from its nearest pinned particle than its rest
+        /// distance along the cloth × (1 + TetherSlack). Stops the "rubber" over-stretch of iterative solvers on big
+        /// cloths (net) at almost no cost. Negative = disabled.
+        /// </summary>
+        public float TetherSlack = 0.1f;
+
         public ClothSettings Clone() => (ClothSettings)MemberwiseClone();
     }
 
@@ -50,8 +57,8 @@ namespace Fifini.Core.Cloth
         public static ClothSettings GoalNet() => new ClothSettings
         {
             Name = "Goal net", Density = 0.25f, StructuralStiffness = 0.85f, ShearStiffness = 0.2f,
-            BendStiffness = 0.02f, Damping = 0.8f, Iterations = 10, DragCoefficient = 0.25f, LiftCoefficient = 0.05f,
-            ParticleRadius = 0.02f, ImpactAbsorption = 0.75f,
+            BendStiffness = 0f, Damping = 0.8f, Iterations = 10, DragCoefficient = 0.25f, LiftCoefficient = 0.05f,
+            ParticleRadius = 0.02f, ImpactAbsorption = 0.85f, TetherSlack = 0.1f,
         };
 
         public static ClothSettings CottonShirt() => new ClothSettings
