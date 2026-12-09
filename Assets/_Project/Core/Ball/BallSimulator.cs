@@ -306,7 +306,12 @@ namespace Fifini.Core.Ball
             State.Position = new Vector3(d[0], d[1], d[2]);
             State.Velocity = new Vector3(d[3], d[4], d[5]);
             State.AngularVelocity = new Vector3(d[6], d[7], d[8]);
-            State.Orientation = new Quaternion(d[9], d[10], d[11], d[12]);
+            // The replay recorder may hand back a linear blend of two frames: renormalize so the orientation stays a
+            // valid rotation. A blend that cancels out (opposite-sign frames) keeps the previous orientation.
+            var q = new Quaternion(d[9], d[10], d[11], d[12]);
+            float len = q.Length();
+            if (len > 1e-4f && float.IsFinite(len)) State.Orientation = q * (1f / len);
+            else if (State.Orientation.LengthSquared() < 1e-8f) State.Orientation = Quaternion.Identity;
             PreviousState = State;
             SyncShape();
         }

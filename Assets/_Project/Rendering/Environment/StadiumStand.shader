@@ -31,6 +31,7 @@ Shader "Fifini/StadiumStand"
             #pragma target 3.5
             #pragma vertex FifiniSceneVert
             #pragma fragment FifiniSceneFragLit
+            #pragma multi_compile _ FIFINI_SHADING_FLAT FIFINI_SHADING_GOURAUD FIFINI_SHADING_PHONG
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile _ _FORWARD_PLUS

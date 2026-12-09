@@ -89,7 +89,7 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   presets `Flag`/`Net`/`Shirt`, `TimeScale`, `Paused`, `SetPiece`, `Shading`, `Focus`, `Overlays`, `Quality`,
   `GrassDensity`). The UI writes it; systems read it every step (no caching of values).
 - Enums: `ShadingMode { Flat, Gouraud, Phong, Pbr }`, `FocusTarget { Full, Flag, Net, Player, Ball, Grass }`,
-  `DebugOverlay` flags, `QualityLevel`.
+  `DebugOverlays` flags, `SimQuality`.
 
 ## 4. Runtime API (stable members)
 
@@ -116,6 +116,11 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 - B5 provides `Fifini/Shaded` (generic lit with the 4 modes) and the runtime switch that sets the global
   keyword from `SimSettings.Shading`. Other workstreams use `Fifini/Shaded` for their materials, or include
   B5's HLSL lighting functions in their own shaders (grass, net).
+- Pitch and stands (`FifiniSceneLit.hlsl`) shade through `FifiniShadeSurface` / `FifiniShadingNormal`, so they
+  follow the four modes like everything else.
+- Procedural draws (grass) get no per-object additional-light list from URP Forward. `GrassAdditionalLights`
+  (Runtime/Grass) uploads up to 8 spot/point lights each frame as globals `_FifiniGrassLight*`; grass shaders
+  read them in `FifiniGrassAdditionalLights` (GrassLighting.hlsl). These lights cast no shadows on grass.
 
 ## 7. Ownership
 

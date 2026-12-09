@@ -31,13 +31,13 @@ namespace Fifini.Runtime
             set => ball = value;
         }
 
-        static readonly Fifini.Core.Settings.DebugOverlay[] OverlayCycle =
+        static readonly Fifini.Core.Settings.DebugOverlays[] OverlayCycle =
         {
-            Fifini.Core.Settings.DebugOverlay.None,
-            Fifini.Core.Settings.DebugOverlay.Trajectory | Fifini.Core.Settings.DebugOverlay.BallForces,
-            Fifini.Core.Settings.DebugOverlay.Trajectory | Fifini.Core.Settings.DebugOverlay.SolverTrials,
-            Fifini.Core.Settings.DebugOverlay.Trajectory | Fifini.Core.Settings.DebugOverlay.BallForces |
-            Fifini.Core.Settings.DebugOverlay.SolverTrials | Fifini.Core.Settings.DebugOverlay.Colliders,
+            Fifini.Core.Settings.DebugOverlays.None,
+            Fifini.Core.Settings.DebugOverlays.Trajectory | Fifini.Core.Settings.DebugOverlays.BallForces,
+            Fifini.Core.Settings.DebugOverlays.Trajectory | Fifini.Core.Settings.DebugOverlays.SolverTrials,
+            Fifini.Core.Settings.DebugOverlays.Trajectory | Fifini.Core.Settings.DebugOverlays.BallForces |
+            Fifini.Core.Settings.DebugOverlays.SolverTrials | Fifini.Core.Settings.DebugOverlays.Colliders,
         };
         int _overlayIndex;
 
@@ -83,9 +83,9 @@ namespace Fifini.Runtime
             var host = SimulationHost.Find();
             if (host == null || host.Settings == null) return;
             _overlayIndex = (_overlayIndex + 1) % OverlayCycle.Length;
-            const Fifini.Core.Settings.DebugOverlay ballBits =
-                Fifini.Core.Settings.DebugOverlay.Trajectory | Fifini.Core.Settings.DebugOverlay.BallForces |
-                Fifini.Core.Settings.DebugOverlay.SolverTrials | Fifini.Core.Settings.DebugOverlay.Colliders;
+            const Fifini.Core.Settings.DebugOverlays ballBits =
+                Fifini.Core.Settings.DebugOverlays.Trajectory | Fifini.Core.Settings.DebugOverlays.BallForces |
+                Fifini.Core.Settings.DebugOverlays.SolverTrials | Fifini.Core.Settings.DebugOverlays.Colliders;
             host.Settings.Overlays = (host.Settings.Overlays & ~ballBits) | OverlayCycle[_overlayIndex];
             if (log) Debug.Log($"[FiFini] Ball overlays: {OverlayCycle[_overlayIndex]}", this);
         }

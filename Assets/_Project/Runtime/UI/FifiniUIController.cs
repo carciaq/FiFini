@@ -7,7 +7,6 @@ using Fifini.Core.Time;
 using Fifini.Runtime.Replay;
 using UnityEngine;
 using UnityEngine.UIElements;
-using QualityLevel = Fifini.Core.Settings.QualityLevel;
 using NVector3 = System.Numerics.Vector3;
 
 namespace Fifini.Runtime.UI
@@ -34,18 +33,18 @@ namespace Fifini.Runtime.UI
         static readonly string[] ReplaySpeedNames = { "0.1x", "0.25x", "0.5x", "1x" };
         static readonly float[] TimeScaleSteps = { 0.1f, 0.25f, 0.5f, 0.75f, 1f };
 
-        static readonly (DebugOverlay flag, string name, string label)[] OverlayToggles =
+        static readonly (DebugOverlays flag, string name, string label)[] OverlayToggles =
         {
-            (DebugOverlay.Wireframe, "overlay-wireframe", "Wireframe"),
-            (DebugOverlay.Springs, "overlay-springs", "Springs"),
-            (DebugOverlay.PinnedParticles, "overlay-pins", "Pinned particles"),
-            (DebugOverlay.Normals, "overlay-normals", "Normals"),
-            (DebugOverlay.WindVectors, "overlay-wind", "Wind vectors"),
-            (DebugOverlay.BallForces, "overlay-forces", "Ball forces"),
-            (DebugOverlay.Trajectory, "overlay-trajectory", "Trajectory"),
-            (DebugOverlay.SolverTrials, "overlay-solver", "Solver trials"),
-            (DebugOverlay.Colliders, "overlay-colliders", "Colliders"),
-            (DebugOverlay.Skeleton, "overlay-skeleton", "Skeleton"),
+            (DebugOverlays.Wireframe, "overlay-wireframe", "Wireframe"),
+            (DebugOverlays.Springs, "overlay-springs", "Springs"),
+            (DebugOverlays.PinnedParticles, "overlay-pins", "Pinned particles"),
+            (DebugOverlays.Normals, "overlay-normals", "Normals"),
+            (DebugOverlays.WindVectors, "overlay-wind", "Wind vectors"),
+            (DebugOverlays.BallForces, "overlay-forces", "Ball forces"),
+            (DebugOverlays.Trajectory, "overlay-trajectory", "Trajectory"),
+            (DebugOverlays.SolverTrials, "overlay-solver", "Solver trials"),
+            (DebugOverlays.Colliders, "overlay-colliders", "Colliders"),
+            (DebugOverlays.Skeleton, "overlay-skeleton", "Skeleton"),
         };
 
         static readonly (ShadingMode mode, string name)[] ShadingButtons =
@@ -282,7 +281,7 @@ namespace Fifini.Runtime.UI
             BindDropdown("render-focus", "Focus", FocusNames, () => (int)Settings.Focus,
                          i => { var s = Settings; if (s != null) s.Focus = (FocusTarget)i; });
             BindDropdown("render-quality", "Quality", QualityNames, () => (int)Settings.Quality,
-                         i => { var s = Settings; if (s != null) s.Quality = (QualityLevel)i; });
+                         i => { var s = Settings; if (s != null) s.Quality = (SimQuality)i; });
             BindSlider("render-grass", "Grass density", 0f, 1200f, s => s.GrassDensity, (s, v) => s.GrassDensity = v,
                        v => $"{v:F0} /m²");
 

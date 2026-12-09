@@ -2,13 +2,12 @@ using System.Collections.Generic;
 using Fifini.Core.Settings;
 using UnityEngine;
 using UnityEngine.Rendering;
-using DebugOverlay = Fifini.Core.Settings.DebugOverlay;
 
 namespace Fifini.Runtime.Shading
 {
     /// <summary>
     /// Barycentric wireframe over every visible mesh while <see cref="SimSettings.Overlays"/> has
-    /// <see cref="DebugOverlay.Wireframe"/> (or <see cref="forceVisible"/>). Each mesh is drawn a second time with
+    /// <see cref="DebugOverlays.Wireframe"/> (or <see cref="forceVisible"/>). Each mesh is drawn a second time with
     /// <c>Fifini/Wireframe</c> on a copy built by <see cref="BarycentricMesh"/>, so it works on any material and needs
     /// no geometry shader.
     ///
@@ -30,7 +29,7 @@ namespace Fifini.Runtime.Shading
         [SerializeField] float rescanInterval = 1f;
         [Tooltip("Draw the wireframe even if SimSettings doesn't ask for it.")]
         [SerializeField] bool forceVisible;
-        [Tooltip("F5 toggles DebugOverlay.Wireframe in SimSettings (play mode).")]
+        [Tooltip("F5 toggles DebugOverlays.Wireframe in SimSettings (play mode).")]
         [SerializeField] bool keyboardShortcut = true;
 
         struct Target
@@ -74,7 +73,7 @@ namespace Fifini.Runtime.Shading
             {
                 if (forceVisible) return true;
                 var host = SimulationHost.Instance;
-                return host != null && host.Settings != null && host.Settings.Has(DebugOverlay.Wireframe);
+                return host != null && host.Settings != null && host.Settings.Has(DebugOverlays.Wireframe);
             }
         }
 
@@ -135,7 +134,7 @@ namespace Fifini.Runtime.Shading
         void ToggleSetting()
         {
             var host = SimulationHost.Instance;
-            if (host != null && host.Settings != null) host.Settings.Overlays ^= DebugOverlay.Wireframe;
+            if (host != null && host.Settings != null) host.Settings.Overlays ^= DebugOverlays.Wireframe;
             else forceVisible = !forceVisible;
         }
 

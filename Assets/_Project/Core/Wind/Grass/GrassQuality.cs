@@ -51,7 +51,7 @@ namespace Fifini.Core.Grass
             TrampleResolution = 512,
         };
 
-        public static GrassQualityProfile For(QualityLevel level) => level == QualityLevel.Low ? Low() : High();
+        public static GrassQualityProfile For(SimQuality level) => level == SimQuality.Low ? Low() : High();
 
         /// <summary>Effective blades per m² near the camera for a given <see cref="SimSettings.GrassDensity"/>.</summary>
         public float EffectiveDensity(float grassDensity) => System.Math.Max(0f, grassDensity) * DensityScale;

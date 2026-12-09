@@ -1,7 +1,9 @@
 // Grass lighting shared by the blade and shell shaders. Requires URP's Lighting.hlsl.
 // Shading modes (CONTRACTS § 6): global keywords FIFINI_SHADING_FLAT / _GOURAUD / _PHONG; none = PBR-like
-// (this file's full model: wrapped diffuse + translucency + sheen + root AO). B5 can replace
-// FifiniGrassShade with its own lighting functions without touching the geometry code.
+// (this file's full model: wrapped diffuse + translucency + sheen + root AO).
+// Additional lights (spot/point, e.g. the floodlights) come from global arrays uploaded by
+// Fifini.Runtime.Grass.GrassAdditionalLights: the grass is a procedural draw, which gets no per-object light list
+// from URP's Forward renderer. Same attenuation formulas as URP; no shadows from these lights.
 #ifndef FIFINI_GRASS_LIGHTING_INCLUDED
 #define FIFINI_GRASS_LIGHTING_INCLUDED
 
@@ -53,17 +55,54 @@ void FifiniGrassLightTerms(half3 albedo, half3 N, half3 V, float h, half3 lightD
     ambient = albedo * SampleSH(N);
 }
 
+#define FIFINI_GRASS_MAX_LIGHTS 8   // keep in sync with GrassAdditionalLights.MaxLights
+float  _FifiniGrassLightCount;
+float4 _FifiniGrassLightPosition[FIFINI_GRASS_MAX_LIGHTS];   // xyz position, w = 1 / range²
+float4 _FifiniGrassLightColor[FIFINI_GRASS_MAX_LIGHTS];      // rgb linear colour × intensity
+float4 _FifiniGrassLightDirection[FIFINI_GRASS_MAX_LIGHTS];  // xyz spot direction (toward the light)
+float4 _FifiniGrassLightSpot[FIFINI_GRASS_MAX_LIGHTS];       // x, y: spot attenuation scale and offset
+
+// Direct light from the uploaded spot/point lights, with URP's smooth distance and spot attenuation.
+half3 FifiniGrassAdditionalLights(half3 albedo, half3 N, half3 V, float3 positionWS, float h, bool full)
+{
+    half3 sum = half3(0.0h, 0.0h, 0.0h);
+    int count = (int)min(_FifiniGrassLightCount, (float)FIFINI_GRASS_MAX_LIGHTS);
+    [loop] for (int k = 0; k < count; k++)
+    {
+        float3 toLight = _FifiniGrassLightPosition[k].xyz - positionWS;
+        float distSqr = max(dot(toLight, toLight), 1e-4);
+        half3 L = (half3)(toLight * rsqrt(distSqr));
+
+        float factor = distSqr * _FifiniGrassLightPosition[k].w;
+        float smooth = saturate(1.0 - factor * factor);
+        float atten = smooth * smooth / distSqr;
+
+        float spot = saturate(dot(_FifiniGrassLightDirection[k].xyz, (float3)L) * _FifiniGrassLightSpot[k].x
+                              + _FifiniGrassLightSpot[k].y);
+        atten *= spot * spot;
+        if (atten <= 0.0) continue;
+
+        half3 direct, ambientUnused;
+        FifiniGrassLightTerms(albedo, N, V, h, L, (half3)(_FifiniGrassLightColor[k].rgb * atten), full,
+                              direct, ambientUnused);
+        sum += direct;
+    }
+    return sum;
+}
+
 half3 FifiniGrassShade(half3 albedo, half3 N, half3 V, float3 positionWS, float h)
 {
     Light light = GetMainLight(TransformWorldToShadowCoord(positionWS));
     half shadow = light.shadowAttenuation * light.distanceAttenuation;
     half3 direct, ambient;
 #if defined(FIFINI_SHADING_FLAT) || defined(FIFINI_SHADING_PHONG) || defined(FIFINI_SHADING_GOURAUD)
-    FifiniGrassLightTerms(albedo, N, V, h, light.direction, light.color, false, direct, ambient);
+    const bool full = false;
 #else
-    FifiniGrassLightTerms(albedo, N, V, h, light.direction, light.color, true, direct, ambient);
+    const bool full = true;
 #endif
-    return (direct * shadow + ambient) * FifiniGrassAO(h);
+    FifiniGrassLightTerms(albedo, N, V, h, light.direction, light.color, full, direct, ambient);
+    half3 other = FifiniGrassAdditionalLights(albedo, N, V, positionWS, h, full);
+    return (direct * shadow + other + ambient) * FifiniGrassAO(h);
 }
 
 half4 FifiniPackDepthNormal(half3 normalWS)

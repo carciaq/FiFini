@@ -3,7 +3,6 @@ using Fifini.Core.Grass;
 using Fifini.Core.Settings;
 using UnityEngine;
 using UnityEngine.Rendering;
-using QualityLevel = Fifini.Core.Settings.QualityLevel;
 
 namespace Fifini.Runtime.Grass
 {
@@ -148,7 +147,7 @@ namespace Fifini.Runtime.Grass
         {
             var host = SimulationHost.Instance;
             SimSettings settings = host != null ? host.Settings : null;
-            var profile = GrassQualityProfile.For(settings != null ? settings.Quality : QualityLevel.High);
+            var profile = GrassQualityProfile.For(settings != null ? settings.Quality : SimQuality.High);
             float density = profile.EffectiveDensity(settings != null ? settings.GrassDensity : 600f);
             float simTime = host != null && host.Clock != null ? host.Clock.Time : 0f;
             float dt = _hasLastTime ? simTime - _lastSimTime : 0f;
