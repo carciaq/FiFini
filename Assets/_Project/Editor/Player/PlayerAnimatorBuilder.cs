@@ -156,6 +156,14 @@ namespace Fifini.EditorTools
     /// </summary>
     public static class PlayerContactDetection
     {
+        static float MaxDisplacement(List<System.Numerics.Vector3> positions)
+        {
+            float max = 0f;
+            for (int i = 1; i < positions.Count; i++)
+                max = Mathf.Max(max, System.Numerics.Vector3.Distance(positions[i], positions[0]));
+            return max;
+        }
+
         public static List<string> Detect(PlayerKickProfiles profiles)
         {
             var report = new List<string>();
@@ -219,14 +227,32 @@ namespace Fifini.EditorTools
                     {
                         graph.Destroy();
                     }
+                    // Integration fix: some editor/batch setups evaluate the PlayableGraph without writing the bone
+                    // transforms (the foot never moves). Then sample the clip directly instead.
+                    string method = "graph";
+                    if (MaxDisplacement(positions) < 0.05f)
+                    {
+                        method = "SampleAnimation";
+                        positions.Clear();
+                        foreach (float t in times)
+                        {
+                            clip.SampleAnimation(go, t);
+                            Vector3 instep = toes != null ? 0.5f * (foot.position + toes.position) : foot.position;
+                            positions.Add(instep.ToNumerics());
+                        }
+                    }
+                    // Heights relative to the lowest instep sample, so a pose offset (root height) can't hide the strike.
+                    float ground = float.MaxValue;
+                    foreach (var p in positions) ground = Mathf.Min(ground, p.Y);
                     float fallback = PlayerKickProfiles.DefaultProfile(style).ContactTime;
-                    float n = FootContactDetector.Detect(times, positions, clip.length, 0.3f, -1f);
+                    float n = FootContactDetector.Detect(times, positions, clip.length, ground + 0.3f, -1f);
                     data.duration = clip.length;
                     if (n < 0f)
                     {
                         data.contactTime = fallback;
                         data.detected = false;
-                        report.Add($"{role.File}: no strike found, default contact {fallback:F3} kept");
+                        report.Add($"{role.File}: no strike found ({method}, foot moved {MaxDisplacement(positions):F2} m), " +
+                                   $"default contact {fallback:F3} kept");
                     }
                     else
                     {

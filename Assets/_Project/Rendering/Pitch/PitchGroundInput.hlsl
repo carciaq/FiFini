@@ -6,6 +6,7 @@
 
 #include "Assets/_Project/Rendering/Environment/FifiniSceneLit.hlsl"
 #include "Assets/_Project/Rendering/Shared/FifiniNoise.hlsl"
+#include "Assets/_Project/Rendering/Shared/FifiniPitchLines.hlsl"
 
 CBUFFER_START(UnityPerMaterial)
     half4 _GrassColorA;
@@ -43,40 +44,23 @@ CBUFFER_END
 
 float PitchSq(float x) { return x * x; }
 
-// Distance (m) from p = (|x|, distance to the nearest goal line) to the centre line of the nearest marking.
-// Convention: boundary lines (goal line, touchline, halfway line) are centred on the boundary (the project
-// origin is the centre of the goal line); box lines, arcs and circles lie inside the measured size.
-float PitchMarkingDistance(float2 q, float halfLength)
+// The marking distance field lives in Rendering/Shared/FifiniPitchLines.hlsl (shared with the grass blades).
+FifiniPitchLineGeometry PitchLineGeometry()
 {
-    float h = _LineWidth * 0.5;
-    float W = _PitchHalfWidth;
-    float d = 1e4;
-
-    d = min(d, FifiniSdSegment(q, float2(0, 0), float2(W, 0)));                    // goal line
-    d = min(d, FifiniSdSegment(q, float2(W, 0), float2(W, halfLength)));           // touchline
-    d = min(d, FifiniSdSegment(q, float2(0, halfLength), float2(W, halfLength)));  // halfway line
-
-    float gaZ = _GoalAreaDepth - h, gaX = _GoalAreaHalfWidth - h;                  // goal area (6-yard box)
-    d = min(d, FifiniSdSegment(q, float2(0, gaZ), float2(gaX, gaZ)));
-    d = min(d, FifiniSdSegment(q, float2(gaX, 0), float2(gaX, gaZ)));
-
-    float paZ = _PenaltyAreaDepth - h, paX = _PenaltyAreaHalfWidth - h;            // penalty area (18-yard box)
-    d = min(d, FifiniSdSegment(q, float2(0, paZ), float2(paX, paZ)));
-    d = min(d, FifiniSdSegment(q, float2(paX, 0), float2(paX, paZ)));
-
-    float rSpot = length(q - float2(0, _PenaltySpotDistance));
-    d = min(d, rSpot - _SpotRadius + h);                                           // penalty mark (disc)
-    float arc = abs(rSpot - (_PenaltyArcRadius - h));                              // penalty arc, outside the area
-    d = min(d, q.y > paZ ? arc : 1e4);
-
-    float rCorner = length(q - float2(W, 0));                                      // corner arc (inside the pitch)
-    float corner = abs(rCorner - (_CornerArcRadius - h));
-    d = min(d, (q.x <= W && q.y >= 0) ? corner : 1e4);
-
-    float rCentre = length(q - float2(0, halfLength));                             // centre circle + mark
-    d = min(d, abs(rCentre - (_CentreCircleRadius - h)));
-    d = min(d, rCentre - _SpotRadius + h);
-    return d;
+    FifiniPitchLineGeometry g;
+    g.pitchHalfWidth = _PitchHalfWidth;
+    g.pitchLength = _PitchLength;
+    g.lineWidth = _LineWidth;
+    g.goalAreaDepth = _GoalAreaDepth;
+    g.goalAreaHalfWidth = _GoalAreaHalfWidth;
+    g.penaltyAreaDepth = _PenaltyAreaDepth;
+    g.penaltyAreaHalfWidth = _PenaltyAreaHalfWidth;
+    g.penaltySpotDistance = _PenaltySpotDistance;
+    g.penaltyArcRadius = _PenaltyArcRadius;
+    g.cornerArcRadius = _CornerArcRadius;
+    g.centreCircleRadius = _CentreCircleRadius;
+    g.spotRadius = _SpotRadius;
+    return g;
 }
 
 FifiniSurface FifiniGetSurface(FifiniSceneVaryings i)
@@ -120,18 +104,17 @@ FifiniSurface FifiniGetSurface(FifiniSceneVaryings i)
     grass = lerp(grass, _WearColor.rgb, wear);
 
     // Markings with analytic anti-aliasing; worn slightly by noise.
-    float d = PitchMarkingDistance(q, halfLength);
+    float d = FifiniPitchMarkingDistance(q, PitchLineGeometry());
     float aa = max(fwidth(d), 1e-4);
-    float line = 1.0 - smoothstep(h - aa, h + aa, d);
+    float lineMask = 1.0 - smoothstep(h - aa, h + aa, d);
     // Lines thinner than a pixel: keep their average brightness instead of flickering.
-    line *= saturate(h * 2.0 / max(aa, 1e-4) + 0.25);
-    float lineNoise = FifiniGradientNoise(float3(p * 3.0, 11.0));
-    line *= 1.0 - _LineWear * saturate(0.4 + lineNoise);
+    lineMask *= saturate(h * 2.0 / max(aa, 1e-4) + 0.25);
+    lineMask *= FifiniPitchLineWear(p, _LineWear);
 
     half3 lineCol = _LineColor.rgb * _LineBrightness * (0.94 + 0.06 * detail);
-    s.albedo = lerp(grass, lineCol, line);
-    s.smoothness = lerp(_Smoothness * (0.85 + 0.3 * saturate(0.5 + macro)), _LineSmoothness, line);
-    s.occlusion = lerp(0.82 + 0.18 * saturate(0.6 + detail), 1.0, line);
+    s.albedo = lerp(grass, lineCol, lineMask);
+    s.smoothness = lerp(_Smoothness * (0.85 + 0.3 * saturate(0.5 + macro)), _LineSmoothness, lineMask);
+    s.occlusion = lerp(0.82 + 0.18 * saturate(0.6 + detail), 1.0, lineMask);
     s.metallic = 0;
     return s;
 }

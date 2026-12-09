@@ -146,9 +146,23 @@ namespace Fifini.EditorTools.Cloth
             EnsureFolder();
             string path = $"{Folder}/{file}";
             var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null && existing.shader == mat.shader)
+            {
+                // Integration fix: keep an existing material untouched (a headless -nographics build used to strip its
+                // textures and reset URP's validated properties). Only fill in a missing texture. Delete the asset to
+                // regenerate it from code.
+                if (mat.mainTexture != null && existing.mainTexture == null)
+                {
+                    if (existing.HasProperty("_BaseMap")) existing.SetTexture("_BaseMap", mat.mainTexture);
+                    existing.mainTexture = mat.mainTexture;
+                    EditorUtility.SetDirty(existing);
+                }
+                Object.DestroyImmediate(mat);
+                return existing;
+            }
             if (existing != null)
             {
-                // Keep the asset (and its GUID) so references in other scenes survive; copy the new settings in.
+                // Different shader: keep the asset (and its GUID) so references survive; copy the new settings in.
                 existing.shader = mat.shader;
                 existing.CopyPropertiesFromMaterial(mat);
                 existing.shaderKeywords = mat.shaderKeywords;

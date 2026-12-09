@@ -82,7 +82,15 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 ### Set pieces — `Fifini.Core.SetPieces`
 - `PitchGeometry` constants and helpers (`GoalMouthPoint(u, v)`, `InsidePenaltyArea`, `PenaltySpot`, corners).
 - `SetPieceType`, `CornerSide`, `SequencePhase` (`Setup → Aim → RunUp → Contact → Flight → Result → Replay`),
-  `ShotOutcome`, `SetPieceConfig`.
+  `ShotOutcome`, `ShotStyle`, `SetPieceConfig`.
+- C2 logic (stable since stage C): `SetPieceRules` (legal zones, snapping), `FreeKickWall` (9.15 m wall),
+  `SetPieceSequence : ISimulated` (the phase machine), `GoalkeeperBrain` / `KeeperAction { Stay, DiveLeft,
+  DiveRight, Jump }`, `ShotOutcomeTracker`, `ShotPlanner`.
+
+### Player — `Fifini.Core.Player` (C1)
+- Pure math behind the player: `KickClipProfile`, `KickApproachPlanner` / `ApproachPath` / `KickPlan`,
+  `FootContactDetector`, `TwoBoneIkSolver`, `ShirtMeshBuilder`, `ShirtClothTopology`, `ShirtMaxDistance`,
+  `ReplayAnimState`.
 
 ### Settings — `Fifini.Core.Settings`
 - `SimSettings`: the single source of truth for every tweakable value (`Physics`, `Wind`, `Ball`, cloth
@@ -99,6 +107,24 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 - `NumericsBridge`: `ToUnity()`, `ToNumerics()`, `CopyToUnity(src, dst)`.
 - `WindShaderGlobals.Push(settings, simTime)`: called by the host every frame.
 - `DebugLines`: `Line`, `Arrow`, `Polyline`, `Circle` — immediate-mode overlay lines for any camera.
+- `PitchLineGlobals` (Runtime/Shared): copies the pitch-marking geometry from the `Fifini/PitchGround` material to
+  the globals `_FifiniPitchLine*` every frame; shaders read them through `Rendering/Shared/FifiniPitchLines.hlsl`
+  (`FifiniPitchLineMaskGlobal`). The pitch ground and the grass share that file's distance field.
+
+### Set-piece actors (C2 ↔ C1) — `Fifini.Runtime.SetPieces`
+- `ISetPieceKicker { Priority; IsBusy; ResetTo(SetPiecePose); BeginRunUp(SetPieceKick, Action onContact); Cancel() }`.
+  The kicker only animates and calls `onContact` once at foot contact; `SetPieceDirector` launches the ball.
+- `ISetPieceKeeper { Priority; Idle(SetPiecePose); Dive(KeeperDiveCommand) }`,
+  `ISetPieceWallVisual { Priority; Show(feet, lookAt); SetJumpHeight(h) }` (visual only; the director owns the
+  wall's collision capsules).
+- `SetPieceActorFinder.FindBest<T>` picks the highest `Priority`; C2's mannequins (`IPlaceholderActor`, priority 0)
+  hide when a real actor exists. C1's `KickSequence`, `GoalkeeperController` and `PlayerWall` use priority 10.
+- `SetPieceDirector.Instance`: `Kick()`, `ResetToSetup()`, `ResolveActors()`. It listens to B6's `SetPieceUIHooks`.
+
+### Focus (C3) — `Fifini.Runtime.Focus`
+- `FocusDirector.Instance`: reacts to `SimSettings.Focus`; event `FocusApplied`; `Applied`.
+- Camera ownership: when `Focus != Full` the focus camera wins; with `Full` the set-piece director picks the
+  camera per phase. Focus modes save and restore the user's `Overlays` and `TimeScale` when they leave.
 
 ## 5. Scene generation
 
@@ -126,14 +152,15 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 
 | Workstream | Folders it owns (create inside them freely) |
 |---|---|
-| A (foundation, integration) | `Core/Math`, `Core/Time` (except replay), `Core/Physics`, `Core/Settings`, `Runtime/Shared`, `Editor/Shared`, `Rendering/Shared`, `Core.Tests/` (shared files), docs, CI |
+| A (foundation, integration) | `Core/Math`, `Core/Time` (except replay), `Core/Physics`, `Core/Settings`, `Runtime/Shared`, `Editor/Shared`, `Rendering/Shared` (incl. `FifiniPitchLines.hlsl`), `Core.Tests/` (shared files), docs, CI |
+| D (performance, polish, builds) | Integration workstream: may touch any folder with minimal changes, listed in its PR |
 | B1 Cloth | `Core/Cloth`, `Runtime/Cloth`, `Editor/Cloth`, `Rendering/Cloth` |
 | B2 Ball | `Core/Ball`, `Runtime/Ball`, `Editor/Ball`, `Rendering/Ball` |
 | B3 Wind + Grass | `Core/Wind`, `Rendering/Shared/FifiniNoise.hlsl` (with Core/Wind), `Runtime/Grass`, `Editor/Grass`, `Rendering/Grass` |
 | B4 Scene | `Runtime/Scene`, `Editor/Scene`, `Rendering/Pitch`, `Rendering/Environment`, `Rendering/Settings` |
 | B5 Shading | `Runtime/Shading`, `Editor/Shading`, `Rendering/Shading` |
 | B6 UI + Replay | `Core/Time/Replay*`, `Runtime/UI`, `Runtime/Replay`, `Editor/UI`, `Assets/_Project/UI` |
-| C1 Player | `Runtime/Player`, `Editor/Player`, `Rendering/Player`, `Art/Player` |
+| C1 Player | `Core/Player`, `Runtime/Player`, `Editor/Player`, `Rendering/Player`, `Art/Player`, `Tests/EditMode/C1` (the imported Mixamo files in `Art/Characters/Player` are the user's) |
 | C2 Set pieces | `Core/SetPieces` (logic files; geometry/types are A's), `Runtime/SetPieces`, `Editor/SetPieces` |
 | C3 Focus | `Runtime/Focus`, `Editor/Focus`, `Rendering/Focus` |
 
