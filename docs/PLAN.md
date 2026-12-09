@@ -83,7 +83,7 @@ FiFini/
 
 ## 3. Step-by-step plan
 
-### Phase 0 — Project setup (week 1)
+### Phase 0 — Project setup
 
 1. Create the Unity 6 LTS URP project at the repo root (**you**, in Unity Hub: template
    "Universal 3D"), commit `Assets/`, `Packages/`, `ProjectSettings/`.
@@ -98,7 +98,7 @@ FiFini/
 
 ✅ *Checkpoint:* project opens without errors; `dotnet test` passes an empty test; CI is green.
 
-### Phase 1 — Simulation core, headless (weeks 1–2)
+### Phase 1 — Simulation core, headless
 
 7. **Fixed-step clock:** physics at 120 Hz, accumulator, `timeScale` for slow motion
    (sims scale their own dt; they don't rely on `Time.timeScale`).
@@ -124,7 +124,7 @@ FiFini/
 
 ✅ *Checkpoint:* all Core tests green; a small console report prints the solved shots.
 
-### Phase 2 — Scene foundation (week 2)
+### Phase 2 — Scene foundation
 
 15. **SceneBuilder** editor menu: creates the scene from code.
 16. Pitch: regulation markings around the penalty area (goal line, touchline, 6-yd and
@@ -140,7 +140,7 @@ FiFini/
 ✅ *Checkpoint:* `FiFini ▸ Build Scene` → press Play → lit, empty pitch corner with goal, flag pole
 and working cameras.
 
-### Phase 3 — Cloth objects: flag & net (week 3)
+### Phase 3 — Cloth objects: flag & net
 
 21. Corner flag: cloth pinned on the pole edge, nylon preset, double-sided material.
 22. Goal net: cloth pinned to the frame perimeter (back, roof, sides), net material with
@@ -153,7 +153,7 @@ and working cameras.
 ✅ *Checkpoint:* flag waves with the wind; throwing a test ball into the net makes it bulge and
 swing back.
 
-### Phase 4 — Ball (week 3)
+### Phase 4 — Ball
 
 26. Procedural **truncated icosahedron** mesh generator (12 pentagons + 20 hexagons,
     projected to a sphere, beveled seams) plus a PBR material (leather, seams).
@@ -163,7 +163,7 @@ swing back.
 ✅ *Checkpoint:* "test kick" key fires the ball at a chosen target; it curves, hits the net and
 bounces realistically.
 
-### Phase 5 — Grass (week 4)
+### Phase 5 — Grass
 
 29. Compute shader generates blade instances over the pitch (position, height, width,
     bend stiffness, color variation) in chunks; frustum culling + distance LOD.
@@ -177,7 +177,7 @@ bounces realistically.
 
 ✅ *Checkpoint:* dense moving grass at 60 fps; a rolling ball leaves a path that recovers.
 
-### Phase 6 — Player (weeks 5–6) ⚠ hardest phase
+### Phase 6 — Player ⚠ hardest phase
 
 34. **You:** download from Mixamo a footballer-like character and animations: idle, jog,
     run-up, instep kick, penalty kick, side-foot pass, goalkeeper idle, dives L/R,
@@ -197,7 +197,7 @@ bounces realistically.
 ✅ *Checkpoint:* the player runs up and kicks the ball into the chosen spot; the shirt moves
 with the run and the wind.
 
-### Phase 7 — Set-piece system (week 7)
+### Phase 7 — Set-piece system
 
 39. Preset definitions (ScriptableObjects): **Corner** (left/right arc), **Penalty** (fixed
     spot, 11 m), **Free kick** (any position outside the box, or inside for indirect).
@@ -212,7 +212,7 @@ with the run and the wind.
 
 ✅ *Checkpoint:* all three presets can be configured and played from start to replay.
 
-### Phase 8 — Rendering & shading evolution (week 8)
+### Phase 8 — Rendering & shading evolution
 
 45. Custom shaders with a global mode switch: **Flat** (normal per triangle), **Gouraud**
     (per-vertex lighting), **Phong** (per-pixel Blinn-Phong), **PBR** (URP Lit). Applied to
@@ -224,7 +224,7 @@ with the run and the wind.
 
 ✅ *Checkpoint:* toggling the four shading modes visibly shows the evolution on every object.
 
-### Phase 9 — Focus modes, UI & replay (week 9)
+### Phase 9 — Focus modes, UI & replay
 
 49. **Focus modes**: Full view, Flag, Net, Player, Ball, Grass. Each one has a Cinemachine
     camera, its debug overlays, and an **info card** explaining the technique (equations,
@@ -238,7 +238,7 @@ with the run and the wind.
 
 ✅ *Checkpoint:* a full demo loop can be done with mouse only, without touching the Inspector.
 
-### Phase 10 — Performance, polish & build (week 10)
+### Phase 10 — Performance, polish & build
 
 53. Profile (Unity Profiler, Frame Debugger); targets: ≤ 16.6 ms on a mid-range GPU.
 54. Quality presets (Low / High): blade density, cloth resolution, shadow distance, SSAO.
@@ -247,7 +247,7 @@ with the run and the wind.
 
 ✅ *Checkpoint:* stable 60 fps on the High preset on the demo machine; build runs standalone.
 
-### Phase 11 — Documentation & presentation (in parallel, finished week 10)
+### Phase 11 — Documentation & presentation (alongside the other phases)
 
 57. `docs/TECHNIQUES.md`: each technique → equations, implementation, parameters, limits.
 58. Mapping table: technique ↔ section of the presentation.
@@ -257,7 +257,7 @@ with the run and the wind.
 
 ---
 
-## 4. Scope levels (what to cut if time runs short)
+## 4. Scope levels (what to cut if needed)
 
 | Level | Contents |
 |---|---|
@@ -278,6 +278,49 @@ with the run and the wind.
 
 ## 6. Open questions (defaults used until answered)
 
-- Team size and deadline → plan assumes **10 weeks**, 1–3 people.
+- Team size → plan assumes 1–3 people, plus several AI agents working in parallel (section 7).
 - Must it run in a browser? → assumed **no** (desktop build).
 - Team experience with Unity → assumed **little**: Phase 0 includes setup instructions.
+
+## 7. Parallel work with several agents
+
+Phases are numbered for reading order, but many can be built at the same time. The work is
+split into **stages**; inside a stage, each **workstream** owns its own folders, so agents
+working at the same time don't edit the same files.
+
+### Stage A — Foundation (one agent, everything else waits for it)
+- Phase 0 (scaffold, packages, asmdefs, test project, CI).
+- `docs/CONTRACTS.md` + the Core interfaces every workstream codes against:
+  `SimClock`, `IWindField` (with a first working implementation), `ClothSystem` API,
+  `BallState`/`BallSimulator` API, `ISimSnapshot` (replay), `SimSettings` (all tweakable
+  parameters), collider types.
+
+### Stage B — Independent systems (up to 6 agents in parallel)
+
+| Workstream | Phases / steps | Owns |
+|---|---|---|
+| **B1 Cloth** | 9–10, 21–25 | `Core/Cloth`, `Runtime/Cloth`, cloth debug overlays |
+| **B2 Ball** | 11–12, 26–28 | `Core/Ball`, `Editor/BallMesh`, `Runtime/Ball` |
+| **B3 Wind + Grass** | 8 (HLSL port), 29–33 | `Core/Wind`, `Rendering/Grass` |
+| **B4 Scene** | 15–20, 47 | `Editor/SceneBuilder`, `Rendering/Pitch`, lighting, cameras |
+| **B5 Shading** | 45–46 | `Rendering/Shading` (Flat / Gouraud / Phong / wireframe) |
+| **B6 UI + Replay** | 13, 50–52 | `UI/`, `Core/Time` replay buffer, HUD |
+
+### Stage C — Features that combine systems (up to 3 agents in parallel)
+
+| Workstream | Phases / steps | Needs |
+|---|---|---|
+| **C1 Player + shirt** | 34–38 | B1, B4, Mixamo assets imported by you |
+| **C2 Set pieces** | 39–44 | B2, B4 (wall/keeper also need C1's character setup) |
+| **C3 Focus modes** | 49, 48 | B1–B6 |
+
+### Stage D — Integration (one agent)
+- Phase 10 (performance, quality presets, builds) and final pass on Phase 11 docs.
+
+### Rules for every agent
+1. Read `docs/PLAN.md` and `docs/CONTRACTS.md` first; change a contract only through the
+   integration branch, never inside a workstream branch.
+2. Work on its own branch (`ws/<id>-<name>`, e.g. `ws/b1-cloth`), only in the folders it owns.
+3. `dotnet test` must pass before pushing; add tests for every Core change.
+4. Open a pull request into the integration branch, describing what to check in Unity.
+5. You run the checkpoint in Unity after merging; failures go back to that workstream.
