@@ -11,6 +11,9 @@ namespace Fifini.Core.SetPieces
 
     public enum ShotOutcome { None, Goal, Saved, Post, Wide, Over, Blocked }
 
+    /// <summary>Height of the shot: a driven ball (low launch, top spin) or a chip (high launch, back spin).</summary>
+    public enum ShotStyle { Driven, Chipped }
+
     /// <summary>Everything the user configures before a set piece is played.</summary>
     public sealed class SetPieceConfig
     {
@@ -30,6 +33,9 @@ namespace Fifini.Core.SetPieces
         public float Speed = 25f;
         public float SideSpin;
         public float TopSpin;
+
+        /// <summary>Driven (low) or chipped (high) shot; mapped to speed/spin by ShotPlanner (C2).</summary>
+        public ShotStyle Style = ShotStyle.Driven;
 
         public bool WallEnabled = true;
         public int WallPlayers = 4;
