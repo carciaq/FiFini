@@ -29,6 +29,28 @@ namespace Fifini.Runtime.SetPieces
         }
     }
 
+    /// <summary>Everything a kicker needs to animate one set piece (world space, SI units).</summary>
+    public struct SetPieceKick
+    {
+        public SetPieceType Type;
+        /// <summary>Driven (low, top spin) or chipped (high, back spin): choose the kick animation.</summary>
+        public ShotStyle Style;
+        /// <summary>Ball centre at contact.</summary>
+        public Vector3 BallPosition;
+        /// <summary>Where the ball is aimed (goal-mouth point or cross target).</summary>
+        public Vector3 Target;
+        /// <summary>Launch speed requested from the solver, m/s.</summary>
+        public float Speed;
+        /// <summary>Side spin, rad/s (ω along +Y; positive curves toward +X for a ball moving toward +Z).</summary>
+        public float SideSpin;
+        /// <summary>Side spin normalized to −1..1 (inside / outside of the foot).</summary>
+        public float Curve;
+        /// <summary>Top spin (+) / back spin (−), rad/s.</summary>
+        public float TopSpin;
+        /// <summary>Distance from the kicker's ready pose to the ball, m.</summary>
+        public float RunUpDistance;
+    }
+
     /// <summary>
     /// The player who takes the set piece (contract between C2 and C1). The <see cref="SetPieceDirector"/> finds every
     /// enabled MonoBehaviour implementing it and uses the one with the highest <see cref="Priority"/>; the capsule
@@ -47,12 +69,12 @@ namespace Fifini.Runtime.SetPieces
         void ResetTo(SetPiecePose pose);
 
         /// <summary>
-        /// Run up to the ball at <paramref name="ballPosition"/> and kick toward <paramref name="target"/>. Must call
-        /// <paramref name="onContact"/> exactly once, at the moment the foot meets the ball (an animation event, a
+        /// Run up to the ball (<see cref="SetPieceKick.BallPosition"/>) and kick toward <see cref="SetPieceKick.Target"/>
+        /// with the requested type, style and curve. Must call <paramref name="onContact"/> exactly once, at the moment the foot meets the ball (an animation event, a
         /// timer on simulated time, or synchronously from this call for a kicker without animation). The director
         /// launches the ball from that callback.
         /// </summary>
-        void BeginRunUp(Vector3 ballPosition, Vector3 target, Action onContact);
+        void BeginRunUp(SetPieceKick kick, Action onContact);
 
         /// <summary>Abort a run-up without calling the contact callback (sequence reset).</summary>
         void Cancel();

@@ -401,6 +401,24 @@ namespace Fifini.Core.Tests
         }
 
         [Fact]
+        public void ParryOnlyWhenTheBallComesWhereTheKeeperWent()
+        {
+            var r = Penalty(0.35f, 0.25f, 15f);
+            var brain = new GoalkeeperBrain();
+            var d = brain.Decide(Launched(r, Solve(r)), new BallParams(), new PhysicsEnvironment(), 0f, 1f, 0.2f, 7, Dt);
+            Assert.True(d.WillSave);
+            Vector3 c = d.Crossing.Point;
+            Assert.True(brain.CanParry(d, c));
+            Assert.True(brain.CanParry(d, c + new Vector3(0.3f, 0.2f, 0.1f)));
+            Assert.False(brain.CanParry(d, c + new Vector3(1.2f, 0f, 0f)));    // deflected on the way
+            Assert.False(brain.CanParry(d, c + new Vector3(0f, 0.8f, 0f)));
+
+            var noSave = d;
+            noSave.WillSave = false;
+            Assert.False(brain.CanParry(noSave, c));
+        }
+
+        [Fact]
         public void ParryPushesTheBallBackOut()
         {
             var v = GoalkeeperBrain.ParryVelocity(new Vector3(-3f, 1f, -24f), new Vector3(-2f, 1f, 0.3f));

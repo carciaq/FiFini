@@ -79,6 +79,10 @@ namespace Fifini.Core.SetPieces
         /// <summary>Prediction window, s.</summary>
         public float MaxPredictionTime = 4f;
 
+        /// <summary>A planned save only happens if the ball passes within this distance of the predicted crossing, m
+        /// (a deflection off the wall or the post moves it away from where the keeper went).</summary>
+        public float ParryTolerance = 0.5f;
+
         /// <summary>
         /// Predicts the crossing of the plane Z = <paramref name="planeZ"/> from <paramref name="start"/> (free flight,
         /// no obstacles). Grounded balls keep rolling (simple rolling resistance) so low shots are predicted too.
@@ -196,6 +200,18 @@ namespace Fifini.Core.SetPieces
                 d.WillSave = d.SaveProbability >= 1f || roll < d.SaveProbability;
             }
             return d;
+        }
+
+        /// <summary>
+        /// True if a ball now at <paramref name="ballPosition"/> (on or near the keeper's plane) can be parried under
+        /// decision <paramref name="d"/>: the keeper planned a save and the ball is within <see cref="ParryTolerance"/>
+        /// of the predicted crossing point (measured in the plane, X and Y).
+        /// </summary>
+        public bool CanParry(in KeeperDecision d, Vector3 ballPosition)
+        {
+            if (!d.WillSave || !d.Crossing.Crosses) return false;
+            var off = new Vector2(ballPosition.X - d.Crossing.Point.X, ballPosition.Y - d.Crossing.Point.Y);
+            return off.Length() <= ParryTolerance;
         }
 
         /// <summary>

@@ -41,8 +41,10 @@ namespace Fifini.Runtime.SetPieces
             PoseRotation = pose.Rotation;
         }
 
-        public void BeginRunUp(Vector3 ballPosition, Vector3 target, Action onContact)
+        public void BeginRunUp(SetPieceKick kick, Action onContact)
         {
+            Vector3 ballPosition = kick.BallPosition;
+            Vector3 target = kick.Target;
             Vector3 from = PosePosition;
             Vector3 dir = ballPosition - from;
             dir.y = 0f;

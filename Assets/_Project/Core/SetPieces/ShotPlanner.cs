@@ -4,9 +4,6 @@ using Fifini.Core.Ball;
 
 namespace Fifini.Core.SetPieces
 {
-    /// <summary>Height of the shot: a driven ball (low launch, top spin) or a chip (high launch, back spin).</summary>
-    public enum ShotStyle { Driven, Chipped }
-
     /// <summary>
     /// Turns a <see cref="SetPieceConfig"/> into a <see cref="ShotRequest"/> for the ball solver, and maps the user's
     /// target clicks and "power / curve / height" controls onto the config. Owned by workstream C2.

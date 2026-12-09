@@ -59,6 +59,8 @@ namespace Fifini.Runtime.SetPieces
         SimulationHost _host;
         bool _registered;
         BallSimulator _hookedBall;
+        ReplayController _replay;
+        float _nextReplayScan;
         ISetPieceKicker _kicker;
         ISetPieceKeeper _keeper;
         ISetPieceWallVisual _wallVisual;
@@ -85,6 +87,16 @@ namespace Fifini.Runtime.SetPieces
         public ISetPieceKicker Kicker => _kicker;
         public ISetPieceKeeper Keeper => _keeper;
 
+        /// <summary>The director of the scene (null before its OnEnable).</summary>
+        public static SetPieceDirector Instance { get; private set; }
+
+        /// <summary>Transform of the kicker actually in use (C1's player if present, else the placeholder), e.g. for
+        /// the focus cameras (C3). Null if there is no kicker.</summary>
+        public Transform KickerTransform => Alive(_kicker) && _kicker is Component c ? c.transform : null;
+
+        /// <summary>Transform of the goalkeeper in use, or null.</summary>
+        public Transform KeeperTransform => Alive(_keeper) && _keeper is Component c ? c.transform : null;
+
         public BallComponent Ball { get => ball; set => ball = value; }
 
         SimSettings Settings => _host != null ? _host.Settings : null;
@@ -110,7 +122,9 @@ namespace Fifini.Runtime.SetPieces
             SetPieceUIHooks.PlacementRequested += OnPlacementRequested;
             SetPieceUIHooks.TargetPickRequested += OnTargetRequested;
             SetPieceUIHooks.KickRequested += Kick;
+            if (Instance == null) Instance = this;
             TryRegister();
+            HookReplay();
         }
 
         void OnDisable()
@@ -124,8 +138,9 @@ namespace Fifini.Runtime.SetPieces
                 if (_host.Clock != null) _host.Clock.AfterStep -= OnAfterStep;
             }
             _registered = false;
-            var replay = ReplayController.Instance;
-            if (replay != null) replay.ReplayStateChanged -= OnReplayStateChanged;
+            if (_replay != null) _replay.ReplayStateChanged -= OnReplayStateChanged;
+            _replay = null;
+            if (Instance == this) Instance = null;
             UnhookBall();
             _wall.Detach();
         }
@@ -143,10 +158,17 @@ namespace Fifini.Runtime.SetPieces
         void Start()
         {
             if (ball == null) ball = FindFirstObjectByType<BallComponent>();
-            var replay = ReplayController.Instance;
-            if (replay != null) replay.ReplayStateChanged += OnReplayStateChanged;
             ResolveActors(true);
             ReadyActors();
+        }
+
+        /// <summary>Listens to replay start/end (retried from Update until the replay controller exists).</summary>
+        void HookReplay()
+        {
+            if (_replay != null || Time.unscaledTime < _nextReplayScan) return;
+            _nextReplayScan = Time.unscaledTime + 1f;
+            _replay = ReplayController.Instance != null ? ReplayController.Instance : FindFirstObjectByType<ReplayController>();
+            if (_replay != null) _replay.ReplayStateChanged += OnReplayStateChanged;
         }
 
         void HookBall()
@@ -186,6 +208,7 @@ namespace Fifini.Runtime.SetPieces
         void Update()
         {
             if (!_registered) TryRegister();
+            if (_replay == null) HookReplay();
             if (Config == null || ball == null) return;
             HookBall();
             if (!Alive(_kicker) || !Alive(_keeper)) ResolveActors();
@@ -373,11 +396,26 @@ namespace Fifini.Runtime.SetPieces
 
         void OnRunUp(float time)
         {
-            ActivateCamera(Config.Type == SetPieceType.Penalty ? penaltyCamera : defaultCamera);
+            // A focus mode (C3) owns the camera while active: only switch in Full view.
+            if (Settings.Focus == FocusTarget.Full)
+                ActivateCamera(Config.Type == SetPieceType.Penalty ? penaltyCamera : defaultCamera);
             _status = "Run-up";
             Vector3 ballPos = ball.Simulator.State.Position.ToUnity();
             Vector3 target = _request.Target.ToUnity();
-            if (Alive(_kicker)) _kicker.BeginRunUp(ballPos, target, () => _sequence.NotifyContact(Now));
+            var cfg = Config;
+            var kick = new SetPieceKick
+            {
+                Type = cfg.Type,
+                Style = cfg.Style,
+                BallPosition = ballPos,
+                Target = target,
+                Speed = cfg.Speed,
+                SideSpin = cfg.SideSpin,
+                Curve = Mathf.Clamp(cfg.SideSpin / ShotPlanner.MaxSideSpin, -1f, 1f),
+                TopSpin = cfg.TopSpin,
+                RunUpDistance = runUpDistance,
+            };
+            if (Alive(_kicker)) _kicker.BeginRunUp(kick, () => _sequence.NotifyContact(Now));
             else _sequence.NotifyContact(time);   // no kicker at all: instant kick
         }
 
@@ -450,10 +488,14 @@ namespace Fifini.Runtime.SetPieces
             if (_keeperActive && _parryPending && sim.State.Velocity.Z < 0f && sim.State.Position.Z <= _brain.LineZ + 0.15f)
             {
                 _parryPending = false;
-                sim.State.Velocity = GoalkeeperBrain.ParryVelocity(sim.State.Velocity, sim.State.Position);
-                sim.State.AngularVelocity *= 0.2f;
-                _tracker.NotifySave();
-                ReplayController.Instance?.AddMarker(ReplayMarkerKind.Custom, "Save", time);
+                // Only if the ball comes where the keeper went (not after a deflection off the wall or a post).
+                if (_brain.CanParry(_decision, sim.State.Position))
+                {
+                    sim.State.Velocity = GoalkeeperBrain.ParryVelocity(sim.State.Velocity, sim.State.Position);
+                    sim.State.AngularVelocity *= 0.2f;
+                    _tracker.NotifySave();
+                    ReplayController.Instance?.AddMarker(ReplayMarkerKind.Custom, "Save", time);
+                }
             }
             // Ball went past (e.g. deflected by the wall onto another path): no save after all.
             if (_parryPending && sim.State.Position.Z < -0.5f) _parryPending = false;
