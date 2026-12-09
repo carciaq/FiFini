@@ -65,6 +65,10 @@ namespace Fifini.EditorTools
             Debug.Log(failed.Count == 0
                 ? $"[FiFini] Scene built with {steps.Count} steps → {ScenePath}"
                 : $"[FiFini] Scene built with errors in: {string.Join(", ", failed)}");
+
+            // In batch mode (CI, -executeMethod) a failed step must fail the run, not just log.
+            if (failed.Count > 0 && Application.isBatchMode)
+                EditorApplication.Exit(1);
         }
 
         static void AddToBuildSettings(string path)
