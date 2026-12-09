@@ -20,25 +20,11 @@ namespace Fifini.Core.Time
             MaxStepsPerAdvance = maxStepsPerAdvance;
         }
 
-        int _maxSteps = 8;
-
         /// <summary>Simulated seconds per step.</summary>
         public float FixedDt { get; }
 
         /// <summary>Upper bound of steps per <see cref="Advance"/>, avoids the "spiral of death" after a hitch.</summary>
-        /// <remarks>Clamped to at least 1, so the clock can never stall.</remarks>
-        public int MaxStepsPerAdvance
-        {
-            get => _maxSteps;
-            set => _maxSteps = System.Math.Max(1, value);
-        }
-
-        /// <summary>Steps dropped because of <see cref="MaxStepsPerAdvance"/> since the last <see cref="Reset"/>
-        /// (Stage D diagnostics: a growing value means the frame is too slow for the simulation).</summary>
-        public long DroppedSteps { get; private set; }
-
-        /// <summary>Optional hook called around every system's step (Stage D profiling). Null = no overhead.</summary>
-        public ISimStepObserver StepObserver { get; set; }
+        public int MaxStepsPerAdvance { get; set; }
 
         /// <summary>1 = real time, 0.25 = slow motion, 0 = paused.</summary>
         public float TimeScale { get; set; } = 1f;
@@ -65,12 +51,8 @@ namespace Fifini.Core.Time
         /// <summary>Feed real elapsed seconds; returns the number of fixed steps taken.</summary>
         public int Advance(float realDeltaSeconds)
         {
-            // NaN/∞ guards: a non-finite delta or time scale would poison the accumulator and freeze the clock.
-            if (!float.IsFinite(_accumulator)) _accumulator = 0f;
-            if (Paused || !(TimeScale > 0f) || !float.IsFinite(TimeScale)) return 0;
-            if (!(realDeltaSeconds > 0f) || !float.IsFinite(realDeltaSeconds)) return 0;
+            if (Paused || TimeScale <= 0f || realDeltaSeconds <= 0f) return 0;
             _accumulator += realDeltaSeconds * TimeScale;
-            if (!float.IsFinite(_accumulator)) _accumulator = 0f;   // e.g. a huge delta × huge time scale
             int steps = 0;
             while (_accumulator >= FixedDt && steps < MaxStepsPerAdvance)
             {
@@ -78,32 +60,14 @@ namespace Fifini.Core.Time
                 _accumulator -= FixedDt;
                 steps++;
             }
-            if (steps == MaxStepsPerAdvance && _accumulator > FixedDt)
-            {
-                DroppedSteps += (long)(_accumulator / FixedDt);
-                _accumulator = 0f; // drop backlog (spiral-of-death guard)
-            }
+            if (steps == MaxStepsPerAdvance && _accumulator > FixedDt) _accumulator = 0f; // drop backlog
             return steps;
         }
 
         /// <summary>Takes exactly one fixed step, ignoring pause/time scale (used for frame-by-frame stepping).</summary>
         public void StepOnce()
         {
-            var observer = StepObserver;
-            if (observer == null)
-            {
-                for (int i = 0; i < _systems.Count; i++) _systems[i].Step(FixedDt, Time);
-            }
-            else
-            {
-                for (int i = 0; i < _systems.Count; i++)
-                {
-                    var system = _systems[i];
-                    observer.BeforeStep(system);
-                    try { system.Step(FixedDt, Time); }
-                    finally { observer.AfterStep(system); }
-                }
-            }
+            for (int i = 0; i < _systems.Count; i++) _systems[i].Step(FixedDt, Time);
             Time += FixedDt;
             StepCount++;
             AfterStep?.Invoke(FixedDt, Time);
@@ -114,7 +78,6 @@ namespace Fifini.Core.Time
             _accumulator = 0f;
             Time = 0f;
             StepCount = 0;
-            DroppedSteps = 0;
         }
     }
 }

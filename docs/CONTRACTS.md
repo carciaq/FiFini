@@ -36,10 +36,6 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   — state size must stay constant while recording.
 - `SimClock(fixedDt, maxSteps)`: `Register/Unregister`, `Advance(realSeconds) → steps`, `StepOnce()`,
   `TimeScale`, `Paused`, `Time`, `StepCount`, `Alpha` (render interpolation), event `AfterStep(dt, time)`, `Reset()`.
-  - (D) Non-finite or negative real deltas and time scales advance nothing; when `MaxStepsPerAdvance` is hit the
-    rest of the backlog is dropped (counted in `DroppedSteps`) instead of piling up (spiral-of-death guard).
-  - (D) `StepObserver` (`ISimStepObserver { BeforeStep(system); AfterStep(system) }`): called around every
-    system's step; the runtime uses it for per-system ProfilerMarkers and timings.
 
 ### Wind — `Fifini.Core.Wind`
 - `IWindField.Sample(Vector3 position, float time) → Vector3` (m/s).
@@ -63,7 +59,6 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
     `ResolutionX/Y`, `Index(i, j)`, `Strain(spring)`, `TotalKineticEnergy(dt)`.
   - Control: `Pin(index)`, `IsPinned`, `SetPinTarget(index, pos)` (moving anchors, e.g. shirt follows bones),
     `Colliders` (list of `ICollisionShape`), `Settings`, `Environment`, `Enabled`, `ResetToRest()`.
-  - (D) `IterationScale` (default 1): multiplies `Settings.Iterations` (quality preset), result clamped 1–64.
   - Event `Contact(particleIndex, shape, normal, normalSpeed)` → used to transfer the ball's momentum to the net.
 - `ClothSettings` (`Density`, `StructuralStiffness`, `ShearStiffness`, `BendStiffness`, `Damping`, `Iterations`,
   `DragCoefficient`, `LiftCoefficient`, `ParticleRadius`, `ImpactAbsorption`) and `ClothPresets`
@@ -75,7 +70,6 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 - `BallSimulator : ISimulated, IReplayable`: `State`, `Params`, `Environment`, `Obstacles` (goal frame, pole),
   `Shape` (sphere synced every step — add it to the net/flag `Colliders`), `Place(pos)`,
   `Kick(velocity, angularVelocity)`, `ApplyImpulse(impulse)`, `LastForces`, `OnGround`, `GroundHeight`,
-  (D) `RecoveryCount` (a non-finite state is reset to rest at the last finite position),
   events `Bounced(point, normal, speed)` and `Kicked(state)`.
   Static helpers: `StepState(ref state, dt, time, params, env, out forces)` (free flight),
   `Predict(start, params, env, startTime, duration)`.
@@ -104,14 +98,6 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   `GrassDensity`). The UI writes it; systems read it every step (no caching of values).
 - Enums: `ShadingMode { Flat, Gouraud, Phong, Pbr }`, `FocusTarget { Full, Flag, Net, Player, Ball, Grass }`,
   `DebugOverlays` flags, `SimQuality`.
-- (D) `SimQualityPreset.For(level)` / `Shared(level)`: what Low/High mean — `Grass` (`GrassQualityProfile`),
-  cloth `ClothIterationScale`, `ShirtIterationScale`, `FlagResolutionScale`, `NetCellSizeScale`, and URP
-  `ShadowDistance`, `ShadowCascades`, `ShadowResolution`, `SoftShadows`, `SoftShadowQuality`, `Ssao`, `Msaa`,
-  `RenderScale`, `AdditionalLightsPerObject`, `Bloom`, `PostExtras`.
-
-### Diagnostics (D) — `Fifini.Core.Diagnostics`
-- `SimSystem` enum, `SystemTimings` (per-system ms per frame), `BenchmarkSchedule` / `BenchmarkSegment`,
-  `BenchmarkRecording` (`Add`, `Summarize` avg/p95/p99/worst, `ToCsv`, `SummaryText`).
 
 ## 4. Runtime API (stable members)
 
@@ -135,15 +121,6 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   hide when a real actor exists. C1's `KickSequence`, `GoalkeeperController` and `PlayerWall` use priority 10.
 - `SetPieceDirector.Instance`: `Kick()`, `ResetToSetup()`, `ResolveActors()`. It listens to B6's `SetPieceUIHooks`.
 
-### Diagnostics (D) — `Fifini.Runtime.Diagnostics`
-- `DebugToggles.TestInputs` (developer test keys: on in the editor, off in builds unless `-fifiniDebug`),
-  `DebugToggles.PerfHud` (F9).
-- `FifiniProfiling.Measure(SimSystem)` — `using` scope with a ProfilerMarker `FiFini.<System>` and a stopwatch;
-  use it for work done outside the clock. Steps taken by the clock are measured automatically.
-- `QualityPresetApplier` swaps `QualitySettings.renderPipeline` between FifiniURP and FifiniURP_Low.
-- `BenchmarkRunner.Begin(quality, seconds)`; command line `-fifiniBenchmark [-fifiniQuality Low|High]
-  [-fifiniBenchmarkSeconds N]`.
-
 ### Focus (C3) — `Fifini.Runtime.Focus`
 - `FocusDirector.Instance`: reacts to `SimSettings.Focus`; event `FocusApplied`; `Applied`.
 - Camera ownership: when `Focus != Full` the focus camera wins; with `Full` the set-piece director picks the
@@ -154,7 +131,7 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 - `ISceneBuildStep { int Order; string Name; void Build(SceneBuildContext) }`, discovered automatically.
 - Each workstream adds its own steps in its own folder, inside its reserved `Order` range:
   0–99 core · 100–199 B4 · 200–299 B1 · 300–399 B2 · 400–499 B3 · 500–599 B5 · 600–699 B6 ·
-  700–799 C1 · 800–899 C2 · 900–999 C3 · 1000–1099 D.
+  700–799 C1 · 800–899 C2 · 900–999 C3.
 - `SceneBuildContext`: root transforms (`Simulation`, `Environment`, `Lighting`, `Pitch`, `Goal`, `Props`,
   `Characters`, `Cameras`, `UI`) and a registry (`Register/Get` with keys from `SceneKeys`).
 
@@ -176,7 +153,7 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 | Workstream | Folders it owns (create inside them freely) |
 |---|---|
 | A (foundation, integration) | `Core/Math`, `Core/Time` (except replay), `Core/Physics`, `Core/Settings`, `Runtime/Shared`, `Editor/Shared`, `Rendering/Shared` (incl. `FifiniPitchLines.hlsl`), `Core.Tests/` (shared files), docs, CI |
-| D (performance, polish, builds) | `Core/Diagnostics`, `Runtime/Diagnostics`, `Editor/Diagnostics`, `Editor/Build`; integration workstream: may touch any folder with minimal changes, listed in its PR |
+| D (performance, polish, builds) | Integration workstream: may touch any folder with minimal changes, listed in its PR |
 | B1 Cloth | `Core/Cloth`, `Runtime/Cloth`, `Editor/Cloth`, `Rendering/Cloth` |
 | B2 Ball | `Core/Ball`, `Runtime/Ball`, `Editor/Ball`, `Rendering/Ball` |
 | B3 Wind + Grass | `Core/Wind`, `Rendering/Shared/FifiniNoise.hlsl` (with Core/Wind), `Runtime/Grass`, `Editor/Grass`, `Rendering/Grass` |

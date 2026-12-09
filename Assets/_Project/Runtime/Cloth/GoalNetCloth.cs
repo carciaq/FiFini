@@ -63,10 +63,7 @@ namespace Fifini.Runtime.Cloth
         protected override ClothSystem CreateCloth(ClothSettings settings, PhysicsEnvironment environment)
         {
             // Ground plane at the transform's height (local y = 0).
-            // Stage D: the cell size follows the quality preset (Low = larger cells, fewer particles).
-            var spec = Spec;
-            spec.CellSize = Quality.ScaledNetCellSize(spec.CellSize);
-            return ClothLayouts.CreateGoalNet(replayId, spec, settings, environment, 0f);
+            return ClothLayouts.CreateGoalNet(replayId, Spec, settings, environment, 0f);
         }
 
         protected override void OnClothReady()

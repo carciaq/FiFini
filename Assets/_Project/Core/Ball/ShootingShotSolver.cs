@@ -61,21 +61,6 @@ namespace Fifini.Core.Ball
             public float Speed, StartTime, MaxTime;
         }
 
-        /// <summary>Not solvable: a gentle pass toward the goal (−Z), marked not converged.</summary>
-        static ShotSolution InvalidRequest(ShotRequest r)
-        {
-            float speed = float.IsFinite(r.Speed) ? System.Math.Clamp(r.Speed, 1f, 40f) : 10f;
-            return new ShotSolution
-            {
-                Velocity = new Vector3(0f, 0f, -speed),
-                AngularVelocity = Vector3.Zero,
-                FlightTime = 0f,
-                MissDistance = float.PositiveInfinity,
-                Converged = false,
-                Iterations = 0,
-            };
-        }
-
         public ShotSolution Solve(ShotRequest r, BallParams ball, PhysicsEnvironment env)
         {
             ball ??= new BallParams();
@@ -84,10 +69,7 @@ namespace Fifini.Core.Ball
 
             Vector3 delta = r.Target - r.Start;
             Vector3 flat = new Vector3(delta.X, 0f, delta.Z);
-            // Stage D: a non-finite request (NaN target, NaN speed) gets a harmless shot, never a NaN velocity.
-            if (!VectorUtil.IsFinite(delta) || !VectorUtil.IsFinite(r.Start) || !float.IsFinite(r.Speed))
-                return InvalidRequest(r);
-            if (r.Speed <= 0.1f || flat.Length() < 0.5f)
+            if (r.Speed <= 0.1f || flat.Length() < 0.5f || !VectorUtil.IsFinite(delta))
                 return new BallisticShotSolver().Solve(r, ball, env);
 
             var f = new Frame

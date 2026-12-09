@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using Fifini.Core.Settings;
 using Fifini.Core.Time;
-using Fifini.Runtime.Diagnostics;
 using UnityEngine;
 
 namespace Fifini.Runtime
@@ -40,9 +39,6 @@ namespace Fifini.Runtime
             Instance = this;
             Settings = new SimSettings();
             Clock = new SimClock(1f / Mathf.Max(30, stepsPerSecond));
-            // Stage D: per-system ProfilerMarkers + stopwatch timings for the HUD and the benchmark.
-            FifiniProfiling.StepProfiler.Clear();
-            Clock.StepObserver = FifiniProfiling.StepProfiler;
         }
 
         void OnDestroy()
@@ -54,8 +50,7 @@ namespace Fifini.Runtime
         {
             Clock.TimeScale = Settings.TimeScale;
             Clock.Paused = Settings.Paused;
-            FifiniProfiling.EndFrame();   // closes last frame's per-system timings (sim, grass, director, player)
-            int steps = FifiniProfiling.AdvanceClock(Clock, Time.unscaledDeltaTime);
+            int steps = Clock.Advance(Time.unscaledDeltaTime);
             WindShaderGlobals.Push(Settings.Wind, Clock.Time);
             Advanced?.Invoke(steps);
         }

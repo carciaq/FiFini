@@ -166,12 +166,6 @@ namespace Fifini.Core.Cloth
         /// <summary>Number of steps in which a non-finite value was detected and the cloth was reset.</summary>
         public int RecoveryCount { get; private set; }
 
-        /// <summary>
-        /// Multiplier on <see cref="ClothSettings.Iterations"/> set by the quality preset (Stage D); the result is
-        /// rounded and clamped to 1..64. The stiffness per iteration is rescaled, so the cloth keeps its stiffness.
-        /// </summary>
-        public float IterationScale { get; set; } = 1f;
-
         public int Index(int i, int j) => j * ResolutionX + i;
 
         /// <summary>
@@ -241,8 +235,7 @@ namespace Fifini.Core.Cloth
 
             PrepareCollisions(dt);
 
-            float scaledIters = s.Iterations * (float.IsFinite(IterationScale) && IterationScale > 0f ? IterationScale : 1f);
-            int iters = System.Math.Clamp((int)MathF.Round(scaledIters), 1, 64);
+            int iters = System.Math.Clamp(s.Iterations, 1, 64);
             _kType[0] = IterationStiffness(s.StructuralStiffness, iters);
             _kType[1] = IterationStiffness(s.ShearStiffness, iters);
             _kType[2] = IterationStiffness(s.BendStiffness, iters);

@@ -115,9 +115,6 @@ namespace Fifini.Runtime.Player
             base.OnEnable();
         }
 
-        /// <summary>Stage D: the shirt's particles come from the skinned mesh; only its iterations follow the quality.</summary>
-        protected override bool ResolutionFollowsQuality => false;
-
         protected override ClothSystem CreateCloth(ClothSettings settings, PhysicsEnvironment environment)
         {
             var mesh = SourceMesh;

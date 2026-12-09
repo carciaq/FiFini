@@ -9,8 +9,7 @@ namespace Fifini.EditorTools
     {
         /// <summary>Execution order. Reserved ranges: 0–99 core, 100–199 scene/pitch/lighting (B4),
         /// 200–299 cloth (B1), 300–399 ball (B2), 400–499 grass (B3), 500–599 shading (B5), 600–699 UI (B6),
-        /// 700–799 player (C1), 800–899 set pieces (C2), 900–999 focus modes (C3),
-        /// 1000–1099 diagnostics / quality / build (D).</summary>
+        /// 700–799 player (C1), 800–899 set pieces (C2), 900–999 focus modes (C3).</summary>
         int Order { get; }
 
         string Name { get; }

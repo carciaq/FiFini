@@ -90,7 +90,6 @@ namespace Fifini.Core.Time
         public bool SeekTo(IReadOnlyList<IReplayable> sources, float time)
         {
             if (Recorder.IsEmpty) return false;
-            if (float.IsNaN(time)) time = float.IsFinite(Cursor) ? Cursor : Recorder.OldestTime;   // Stage D: NaN guard
             float t = System.Math.Clamp(time, Recorder.OldestTime, Recorder.NewestTime);
             if (!Recorder.Seek(sources, t, Interpolate)) return false;
             Cursor = t;
