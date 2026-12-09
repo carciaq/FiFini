@@ -68,7 +68,8 @@ namespace Fifini.EditorTools.Focus
                 director.AddSlot(target, cam, aim.transform);
             }
 
-            if (ctx.TryGet(SceneKeys.Kicker, out var kicker) && kicker != null) director.Kicker = kicker.transform;
+            // No fixed kicker here: SceneKeys.Kicker may be C2's capsule placeholder, which C2 deactivates when C1's
+            // player arrives. The director asks C2's SetPieceDirector at runtime and skips inactive kickers.
 
             var cardGo = ctx.Create("Focus Info Card", ctx.UI);
             var card = cardGo.AddComponent<FocusInfoCard>();

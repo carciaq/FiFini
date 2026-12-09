@@ -33,7 +33,8 @@ namespace Fifini.Runtime.Focus
 
                 case FocusTarget.Player:
                     if (director != null && director.Kicker != null)
-                        sb.Append("kicker: ").Append(director.Kicker.name).Append('\n');
+                        sb.Append("kicker: ").Append(director.Kicker.name)
+                          .Append(" (").Append(director.KickerSource).Append(")\n");
                     else
                         sb.Append("kicker: not in the scene yet — framing the penalty spot\n");
                     sb.Append("shirt preset: ").Append(s.Shirt.Name).Append('\n');

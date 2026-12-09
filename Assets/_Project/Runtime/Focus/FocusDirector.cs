@@ -57,8 +57,9 @@ namespace Fifini.Runtime.Focus
         [SerializeField] float ballLookAheadSeconds = 0.25f;
 
         [Header("Targets (found automatically if empty)")]
-        [Tooltip("The kicking player. If empty, a GameObject named \"Kicker\" is looked up once per second; until it " +
-                 "exists the Player focus frames the ball / penalty spot.")]
+        [Tooltip("Optional override for the kicking player. If empty (or inactive), the kicker of C2's SetPieceDirector " +
+                 "is used, then an active GameObject named \"Kicker\". Until one exists, the Player focus frames the " +
+                 "ball / penalty spot.")]
         [SerializeField] Transform kicker;
 
         public static FocusDirector Instance { get; private set; }
@@ -69,7 +70,18 @@ namespace Fifini.Runtime.Focus
         /// <summary>Raised after a focus was applied (camera, overlays and time scale switched).</summary>
         public event Action<FocusTarget> FocusApplied;
 
-        public Transform Kicker { get => kicker; set => kicker = value; }
+        /// <summary>The kicker the Player focus frames right now (null if none is usable). See <see cref="FocusKickerLocator"/>.</summary>
+        public Transform Kicker => _kicker;
+
+        /// <summary>Where <see cref="Kicker"/> came from ("override", "set-piece director", "by name") or null.</summary>
+        public string KickerSource => _kickerLocator.Source;
+
+        /// <summary>Explicit kicker that wins over the automatic lookup while it is active.</summary>
+        public Transform KickerOverride
+        {
+            get => kicker;
+            set { kicker = value; ResolveKicker(); }
+        }
         public BallComponent Ball { get; private set; }
         public CornerFlagCloth Flag { get; private set; }
         public GoalNetCloth Net { get; private set; }
@@ -80,6 +92,8 @@ namespace Fifini.Runtime.Focus
 
         readonly FocusOverlayState _overlays = new FocusOverlayState();
         readonly FocusTimeScaleState _timeScale = new FocusTimeScaleState();
+        readonly FocusKickerLocator _kickerLocator = new FocusKickerLocator();
+        Transform _kicker;
 
         CameraRig _rig;
         ReplayController _replay;
@@ -281,12 +295,10 @@ namespace Fifini.Runtime.Focus
             if (force || Flag == null) Flag = FindFirstObjectByType<CornerFlagCloth>();
             if (force || Net == null) Net = FindFirstObjectByType<GoalNetCloth>();
             if (force || Grass == null) Grass = FindFirstObjectByType<GrassSystem>();
-            if (kicker == null)
-            {
-                var go = GameObject.Find("Kicker");
-                if (go != null) kicker = go.transform;
-            }
+            ResolveKicker();
         }
+
+        void ResolveKicker() => _kicker = _kickerLocator.Find(kicker);
 
         NVector3 BallPosition()
         {
@@ -322,8 +334,10 @@ namespace Fifini.Runtime.Focus
                 }
 
                 case FocusTarget.Player:
-                    if (kicker != null)
-                        return FocusFraming.PlayerMid(kicker.position.ToNumerics(), kicker.forward.ToNumerics());
+                    // A kicker that was deactivated (e.g. C2's placeholder when C1's player arrives) is dropped at once.
+                    if (_kicker != null && !FocusKickerLocator.IsUsable(_kicker)) ResolveKicker();
+                    if (_kicker != null)
+                        return FocusFraming.PlayerMid(_kicker.position.ToNumerics(), _kicker.forward.ToNumerics());
                     // No kicker yet (C1): frame the ball / penalty spot as if a player stood there facing the goal.
                     var feet = BallPosition();
                     feet.Y = 0f;
