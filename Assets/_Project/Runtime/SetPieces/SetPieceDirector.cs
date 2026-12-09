@@ -1,8 +1,10 @@
 using System.Collections.Generic;
 using Fifini.Core.Ball;
+using Fifini.Core.Diagnostics;
 using Fifini.Core.SetPieces;
 using Fifini.Core.Settings;
 using Fifini.Core.Time;
+using Fifini.Runtime.Diagnostics;
 using Fifini.Runtime.Replay;
 using Fifini.Runtime.Stadium;
 using Fifini.Runtime.UI;
@@ -206,6 +208,11 @@ namespace Fifini.Runtime.SetPieces
         // Frame update: input, config changes, overlays
 
         void Update()
+        {
+            using (FifiniProfiling.Measure(SimSystem.SetPieces)) UpdateDirector();   // Stage D: profiler marker
+        }
+
+        void UpdateDirector()
         {
             if (!_registered) TryRegister();
             if (_replay == null) HookReplay();
@@ -471,6 +478,11 @@ namespace Fifini.Runtime.SetPieces
 
         void OnAfterStep(float dt, float time)
         {
+            using (FifiniProfiling.Measure(SimSystem.SetPieces)) AfterStepDirector(dt, time);
+        }
+
+        void AfterStepDirector(float dt, float time)
+        {
             if (ball == null || ball.Simulator == null) return;
             var sim = ball.Simulator;
 
@@ -610,8 +622,8 @@ namespace Fifini.Runtime.SetPieces
                 CornerSide side = cfg.Corner;
                 if (Mode == InputMode.Placing && _hover.HasValue && cfg.Type == SetPieceType.Corner)
                     side = SetPieceRules.NearestCorner(_hover.Value.ToNumerics());
-                DrawPolyline(SetPieceRules.LegalZoneOutline(cfg.Type, side), LegalColor, 0.02f);
-                if (cfg.Type == SetPieceType.FreeKick) DrawPolyline(SetPieceRules.PenaltyAreaOutline(), IndirectColor, 0.03f);
+                DrawPolyline(ZoneOutline(cfg.Type, side), LegalColor, 0.02f);
+                if (cfg.Type == SetPieceType.FreeKick) DrawPolyline(PenaltyArea, IndirectColor, 0.03f);
             }
             if (Mode == InputMode.Placing && _hover.HasValue)
             {
@@ -628,6 +640,23 @@ namespace Fifini.Runtime.SetPieces
                 if (_hover.HasValue && Mode == InputMode.Targeting)
                     DebugLines.Circle(_hover.Value, normal, BallRadius * 2f, HoverColor);
             }
+        }
+
+        // Stage D: the outlines were rebuilt (new List) every frame during setup; they only change with type/corner.
+        static readonly List<NVector3> PenaltyArea = SetPieceRules.PenaltyAreaOutline();
+        List<NVector3> _zoneOutline;
+        SetPieceType _zoneType;
+        CornerSide _zoneSide;
+
+        List<NVector3> ZoneOutline(SetPieceType type, CornerSide side)
+        {
+            if (_zoneOutline == null || _zoneType != type || _zoneSide != side)
+            {
+                _zoneOutline = SetPieceRules.LegalZoneOutline(type, side);
+                _zoneType = type;
+                _zoneSide = side;
+            }
+            return _zoneOutline;
         }
 
         void DrawGoalGrid()
@@ -648,16 +677,37 @@ namespace Fifini.Runtime.SetPieces
             DebugLines.Polyline(_scratch, color);
         }
 
+        // Stage D: OnGUI runs at least twice per frame; the status string is rebuilt only when something shown changes.
+        string _statusText;
+        int _statusKey;
+
+        string StatusText(SetPieceConfig cfg)
+        {
+            bool indirectNow = SetPieceRules.IsIndirect(cfg.Type, cfg.KickPosition);
+            int key = (int)cfg.Type;
+            key = key * 31 + (indirectNow ? 1 : 0);
+            key = key * 31 + (int)_sequence.Phase;
+            key = key * 31 + (int)cfg.Style;
+            key = key * 31 + Mathf.RoundToInt(cfg.Speed);
+            key = key * 31 + Mathf.RoundToInt(cfg.SideSpin);
+            key = key * 31 + (int)Mode;
+            key = key * 31 + (_status != null ? _status.GetHashCode() : 0);
+            if (_statusText != null && key == _statusKey) return _statusText;
+            _statusKey = key;
+            string mode = Mode == InputMode.Placing ? "click the pitch to place the ball"
+                        : Mode == InputMode.Targeting ? "click the goal mouth (Shift = exact)" + (cfg.Type == SetPieceType.Corner ? " or the box (cross)" : "")
+                        : "P place · G target · X kick · V height · arrows power/curve";
+            string indirect = indirectNow ? " (indirect)" : "";
+            _statusText = $"{cfg.Type}{indirect} · {_sequence.Phase} · {cfg.Style} {cfg.Speed:F0} m/s, curve {cfg.SideSpin:F0}" +
+                          (string.IsNullOrEmpty(_status) ? "" : $" · {_status}") + $"\n{mode}";
+            return _statusText;
+        }
+
         void OnGUI()
         {
             if (!showStatus || Config == null) return;
             var cfg = Config;
-            string mode = Mode == InputMode.Placing ? "click the pitch to place the ball"
-                        : Mode == InputMode.Targeting ? "click the goal mouth (Shift = exact)" + (cfg.Type == SetPieceType.Corner ? " or the box (cross)" : "")
-                        : "P place · G target · X kick · V height · arrows power/curve";
-            string indirect = SetPieceRules.IsIndirect(cfg.Type, cfg.KickPosition) ? " (indirect)" : "";
-            string text = $"{cfg.Type}{indirect} · {_sequence.Phase} · {cfg.Style} {cfg.Speed:F0} m/s, curve {cfg.SideSpin:F0}" +
-                          (string.IsNullOrEmpty(_status) ? "" : $" · {_status}") + $"\n{mode}";
+            string text = StatusText(cfg);
             var rect = new Rect(Screen.width * 0.5f - 260f, Screen.height - 64f, 520f, 48f);
             GUI.Box(rect, GUIContent.none);
             GUI.Label(new Rect(rect.x + 8f, rect.y + 4f, rect.width - 16f, rect.height - 8f), text);
