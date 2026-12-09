@@ -815,6 +815,41 @@ namespace Fifini.Core.Cloth
             RecomputeNormals();
         }
 
+        /// <summary>
+        /// Moves the whole cloth (positions, rest pose, pin targets and the built-in collider types) by a rigid
+        /// transform, e.g. from the local space it was built in to the world. Scale must be 1: rest lengths keep.
+        /// </summary>
+        public void ApplyRigidTransform(Matrix4x4 m)
+        {
+            for (int k = 0; k < ParticleCount; k++)
+            {
+                Positions[k] = Vector3.Transform(Positions[k], m);
+                PreviousPositions[k] = Vector3.Transform(PreviousPositions[k], m);
+                RestPositions[k] = Vector3.Transform(RestPositions[k], m);
+                PinTargets[k] = Vector3.Transform(PinTargets[k], m);
+            }
+            foreach (var shape in Colliders)
+            {
+                switch (shape)
+                {
+                    case PlaneShape plane:
+                        Vector3 point = Vector3.Transform(plane.Normal * plane.Offset, m);
+                        plane.Normal = VectorUtil.SafeNormalize(Vector3.TransformNormal(plane.Normal, m), Vector3.UnitY);
+                        plane.Offset = Vector3.Dot(plane.Normal, point);
+                        break;
+                    case SphereShape sphere:
+                        sphere.Center = Vector3.Transform(sphere.Center, m);
+                        break;
+                    case CapsuleShape capsule:
+                        capsule.A = Vector3.Transform(capsule.A, m);
+                        capsule.B = Vector3.Transform(capsule.B, m);
+                        break;
+                }
+            }
+            for (int c = 0; c < _prevCentres.Count; c++) _prevCentres[c] = new Vector3(float.NaN, 0f, 0f);
+            RecomputeNormals();
+        }
+
         /// <summary>Current strain of a spring: (length − rest) / rest. Used by the debug overlay.</summary>
         public float Strain(in Spring s) => (Vector3.Distance(Positions[s.A], Positions[s.B]) - s.RestLength) / s.RestLength;
 

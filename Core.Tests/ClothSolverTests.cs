@@ -219,5 +219,25 @@ namespace Fifini.Core.Tests
             Run(b, 2f);
             Assert.Equal(a.Positions, b.Positions);
         }
+
+        [Fact]
+        public void RigidTransformMovesClothPinsAndColliders()
+        {
+            var c = Flag(new PhysicsEnvironment());
+            var before = (Vector3[])c.Positions.Clone();
+            var m = Matrix4x4.CreateRotationY(MathF.PI / 2f) * Matrix4x4.CreateTranslation(34f, 0f, 0f);
+            c.ApplyRigidTransform(m);
+            for (int k = 0; k < c.ParticleCount; k++)
+            {
+                Vector3 expected = Vector3.Transform(before[k], m);
+                Assert.True(Vector3.Distance(expected, c.Positions[k]) < 1e-4f);
+                Assert.True(Vector3.Distance(expected, c.RestPositions[k]) < 1e-4f);
+            }
+            var pole = Assert.IsType<CapsuleShape>(c.Colliders[0]);
+            Assert.True(Vector3.Distance(pole.A, new Vector3(34f, 0f, 0f)) < 1e-4f);
+            foreach (var sp in c.Springs) Assert.InRange(c.Strain(sp), -1e-4f, 1e-4f);
+            Run(c, 1f);
+            Assert.Equal(0, c.RecoveryCount);
+        }
     }
 }
