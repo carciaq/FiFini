@@ -28,9 +28,9 @@ namespace Fifini.EditorTools
             public PlayerKickProfiles Profiles;
             public PlayerBodyData Body;
             public Mesh BodyKit, Shirt;
-            public PlayerKitMaterials.KitMaterials KickerKit, KeeperKit;
+            public PlayerKitMaterials.KitMaterials KickerKit, KeeperKit, DefenderKit;
             public bool Valid => Controller != null && BodyKit != null && Shirt != null && Body != null &&
-                                 KickerKit != null && KeeperKit != null;
+                                 KickerKit != null && KeeperKit != null && DefenderKit != null;
         }
 
         [MenuItem("FiFini/Player/Build Player Assets", priority = 700)]
@@ -119,6 +119,7 @@ namespace Fifini.EditorTools
             }
             bundle.KickerKit = PlayerKitMaterials.Ensure(KitDesign.Kicker(), force);
             bundle.KeeperKit = PlayerKitMaterials.Ensure(KitDesign.Goalkeeper(), force);
+            bundle.DefenderKit = PlayerKitMaterials.Ensure(KitDesign.Defender(), force);
             AssetDatabase.SaveAssets();
             return bundle;
         }

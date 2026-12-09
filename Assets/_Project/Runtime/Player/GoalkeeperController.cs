@@ -1,3 +1,5 @@
+using Fifini.Core.SetPieces;
+using Fifini.Runtime.SetPieces;
 using UnityEngine;
 
 namespace Fifini.Runtime.Player
@@ -12,10 +14,10 @@ namespace Fifini.Runtime.Player
     /// A dive is chosen by the side of the intercept point (the Mixamo clip names don't matter: the side each dive
     /// clip moves to is measured, <see cref="PlayerKickProfiles.diveALateralSign"/>). The animator speed makes the
     /// hands arrive at <c>arriveTime</c>, and the sideways root motion is scaled so they arrive at the intercept.
-    /// The public members mirror C2's <c>ISetPieceKeeper</c> (Priority, Idle, Dive).
+    /// Implements C2's <see cref="ISetPieceKeeper"/> (priority 10, above the capsule mannequin).
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed class GoalkeeperController : MonoBehaviour
+    public sealed class GoalkeeperController : MonoBehaviour, ISetPieceKeeper
     {
         [SerializeField] PlayerCharacter character;
         [SerializeField] PlayerKickProfiles profiles;
@@ -83,6 +85,22 @@ namespace Fifini.Runtime.Player
             _startTime = startTime;
             _arriveTime = Mathf.Max(startTime + 0.05f, arriveTime);
             _pending = true;
+        }
+
+        void ISetPieceKeeper.Idle(SetPiecePose pose) => Idle(pose.Position, pose.Rotation);
+
+        void ISetPieceKeeper.Dive(KeeperDiveCommand command) =>
+            Dive(ToMove(command.Action), command.Intercept, command.StartTime, command.ArriveTime);
+
+        public static GoalkeeperMove ToMove(KeeperAction action)
+        {
+            switch (action)
+            {
+                case KeeperAction.DiveLeft: return GoalkeeperMove.DiveLeft;
+                case KeeperAction.DiveRight: return GoalkeeperMove.DiveRight;
+                case KeeperAction.Jump: return GoalkeeperMove.Jump;
+                default: return GoalkeeperMove.Stay;
+            }
         }
 
         /// <summary>Picks the move from the intercept point (for callers without a goalkeeper brain).</summary>

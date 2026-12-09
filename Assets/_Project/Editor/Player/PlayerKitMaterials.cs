@@ -23,6 +23,15 @@ namespace Fifini.EditorTools
             Boots = new Color(0.06f, 0.06f, 0.07f), Number = 10, Pattern = 0,
         };
 
+        /// <summary>Defending outfield players (free-kick wall): charcoal with amber sash, number 4.</summary>
+        public static KitDesign Defender() => new KitDesign
+        {
+            Name = "Defender", Shirt = new Color(0.17f, 0.18f, 0.21f), Accent = new Color(0.95f, 0.56f, 0.10f),
+            Trim = new Color(0.95f, 0.56f, 0.10f), NumberColor = new Color(0.95f, 0.95f, 0.93f),
+            Shorts = new Color(0.17f, 0.18f, 0.21f), Socks = new Color(0.95f, 0.56f, 0.10f),
+            Boots = new Color(0.06f, 0.06f, 0.07f), Number = 4, Pattern = 0,
+        };
+
         /// <summary>Goalkeeper: amber with charcoal chevrons, number 1.</summary>
         public static KitDesign Goalkeeper() => new KitDesign
         {

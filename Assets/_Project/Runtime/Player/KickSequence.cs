@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Fifini.Core.Ball;
 using Fifini.Core.Player;
 using Fifini.Core.SetPieces;
+using Fifini.Runtime.SetPieces;
 using UnityEngine;
 using NVector3 = System.Numerics.Vector3;
 
@@ -22,11 +23,12 @@ namespace Fifini.Runtime.Player
     /// <see cref="BallComponent.SolveAndKick"/>, which launches it with the solver's velocity and spin. The measured
     /// instep position then refines the clip profile, so the next kick needs less IK.</item>
     /// </list>
-    /// The public members mirror C2's <c>ISetPieceKicker</c> (Priority, IsBusy, ResetTo, BeginRunUp, Cancel), so the
-    /// set-piece director can drive it once that interface is on main (see the pull request).
+    /// Implements C2's <see cref="ISetPieceKicker"/> (priority 10, above the capsule mannequin): the
+    /// <see cref="SetPieceDirector"/> places the player, starts the run-up and launches the ball itself from the
+    /// contact callback, so this class never kicks the ball when driven by the director.
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed class KickSequence : MonoBehaviour
+    public sealed class KickSequence : MonoBehaviour, ISetPieceKicker
     {
         public enum Phase { Idle, RunUp, Kick, FollowThrough }
 
@@ -234,6 +236,21 @@ namespace Fifini.Runtime.Player
             if (character.FootIk != null) character.FootIk.ClearGoals();
             character.SetBool(PlayerAnimatorIds.RunningHash, false);
             character.ResetTrigger(PlayerAnimatorIds.KickHash);
+        }
+
+        // ---------------- ISetPieceKicker (C2's set-piece director) ----------------
+
+        void ISetPieceKicker.ResetTo(SetPiecePose pose) => ResetTo(pose.Position, pose.Rotation);
+
+        /// <summary>Callback-only: the director solves and launches the ball when <paramref name="onContact"/> runs.</summary>
+        void ISetPieceKicker.BeginRunUp(SetPieceKick kick, Action onContact) =>
+            BeginRunUp(kick.BallPosition, kick.Target, kick.SideSpin, StyleFor(kick), onContact);
+
+        /// <summary>Penalty clip for penalties; side-foot pass for slow kicks; instep strike otherwise (driven or chipped).</summary>
+        public KickStyle StyleFor(SetPieceKick kick)
+        {
+            if (kick.Type == SetPieceType.Penalty) return KickStyle.Penalty;
+            return kick.Speed < passSpeed ? KickStyle.SidePass : KickStyle.InstepStrike;
         }
 
         // ---------------- standalone helpers (until C2's director drives the kicker) ----------------
