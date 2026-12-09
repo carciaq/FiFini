@@ -31,6 +31,9 @@ namespace Fifini.Core.SetPieces
         public float SideSpin;
         public float TopSpin;
 
+        /// <summary>Driven (low) or chipped (high) shot; see ShotPlanner (C2).</summary>
+        public ShotStyle Style = ShotStyle.Driven;
+
         public bool WallEnabled = true;
         public int WallPlayers = 4;
         public bool GoalkeeperEnabled = true;
