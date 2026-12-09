@@ -30,6 +30,12 @@ namespace Fifini.Core.Ball
         /// <summary>Rolling resistance coefficient on grass (deceleration = c · g).</summary>
         public float RollingResistance = 0.06f;
 
+        /// <summary>Normal speed (m/s) below which a ground contact stops bouncing and becomes rolling/sliding.</summary>
+        public float BounceThreshold = 0.5f;
+
+        /// <summary>Decay rate (1/s) of the spin about the vertical axis while the ball is on the grass.</summary>
+        public float GroundSpinDamping = 1.5f;
+
         public float CrossSectionArea => System.MathF.PI * Radius * Radius;
 
         /// <summary>Moment of inertia of a thin spherical shell: 2/3 m r².</summary>
