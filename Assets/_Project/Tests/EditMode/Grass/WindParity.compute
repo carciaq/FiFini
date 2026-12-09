@@ -1,0 +1,16 @@
+// Test-only kernel: evaluates FifiniWind (the GPU copy of NoiseWindField) at given points/times.
+#pragma kernel Sample
+
+#include "Assets/_Project/Rendering/Shared/FifiniNoise.hlsl"
+
+StructuredBuffer<float4> _Points;     // xyz position, w time
+RWStructuredBuffer<float4> _Result;   // xyz wind (m/s)
+uint _Count;
+
+[numthreads(64, 1, 1)]
+void Sample(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _Count) return;
+    float4 p = _Points[id.x];
+    _Result[id.x] = float4(FifiniWind(p.xyz, p.w), 0);
+}
