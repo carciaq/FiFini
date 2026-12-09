@@ -19,6 +19,20 @@ namespace Fifini.Core.Ball
         public float TopSpin;
         /// <summary>Simulated time at the kick (the wind depends on it).</summary>
         public float StartTime;
+        /// <summary>Normal of the plane on which the crossing point is measured (made horizontal). Zero = automatic:
+        /// the horizontal direction from <see cref="Start"/> to <see cref="Target"/>. Pass −Z (toward the goal) to
+        /// measure on the goal-line plane.</summary>
+        public Vector3 PlaneNormal;
+
+        /// <summary>Spin vector for this request: <see cref="SideSpin"/> along +Y plus <see cref="TopSpin"/> about the
+        /// horizontal axis Y × (start→target), which makes positive top spin dip the ball.</summary>
+        public Vector3 SpinVector()
+        {
+            Vector3 delta = Target - Start;
+            Vector3 flat = new Vector3(delta.X, 0f, delta.Z);
+            Vector3 side = flat.LengthSquared() > 1e-6f ? Vector3.Normalize(Vector3.Cross(Vector3.UnitY, flat)) : Vector3.UnitX;
+            return Vector3.UnitY * SideSpin + side * TopSpin;
+        }
     }
 
     public sealed class ShotSolution
@@ -29,6 +43,8 @@ namespace Fifini.Core.Ball
         /// <summary>Distance between where the simulated ball passes and the requested target, m.</summary>
         public float MissDistance;
         public bool Converged;
+        /// <summary>Newton iterations used (0 for closed-form solvers).</summary>
+        public int Iterations;
         /// <summary>Paths of every trial, for the "solver" debug view in the ball focus mode.</summary>
         public List<List<Vector3>> TrialPaths = new List<List<Vector3>>();
     }
@@ -53,9 +69,7 @@ namespace Fifini.Core.Ball
             float T = MathF.Max(0.05f, delta.Length() / speed);
             Vector3 v = (delta - 0.5f * env.Gravity * T * T) / T;
 
-            Vector3 flat = new Vector3(delta.X, 0f, delta.Z);
-            Vector3 side = flat.LengthSquared() > 1e-6f ? Vector3.Normalize(Vector3.Cross(Vector3.UnitY, flat)) : Vector3.UnitX;
-            Vector3 spin = Vector3.UnitY * r.SideSpin + side * r.TopSpin;
+            Vector3 spin = r.SpinVector();
 
             var path = new List<Vector3>();
             for (int i = 0; i <= 30; i++)
