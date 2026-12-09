@@ -73,6 +73,8 @@ namespace Fifini.Runtime.Player
         bool _contacted, _calibrate, _kickJustStarted;
         float _s, _kickElapsed, _contactSeconds, _diagonal;
         float _stepDt = 1f / 120f;
+        float _runUpTime, _rootMotionTravel;
+        bool _rootMotionWarned;
 
         public PlayerCharacter Character { get => character; set { Unhook(); character = value; Hook(); } }
         public BallComponent Ball { get => ball; set => ball = value; }
@@ -214,6 +216,8 @@ namespace Fifini.Runtime.Player
             {
                 _phase = Phase.RunUp;
                 _s = 0f;
+                _runUpTime = 0f;
+                _rootMotionTravel = 0f;
                 character.Play(PlayerAnimatorIds.RunUp);
                 character.SetBool(PlayerAnimatorIds.RunningHash, true);
                 character.SetFloat(PlayerAnimatorIds.RunAngleHash, _diagonal);
@@ -275,6 +279,7 @@ namespace Fifini.Runtime.Player
                 case Phase.RunUp:
                 {
                     Vector3 flat = new Vector3(deltaPosition.x, 0f, deltaPosition.z);
+                    WarnIfNoRootMotion(flat.magnitude, dt);
                     float speed = Mathf.Max(minRunSpeed, flat.magnitude / Mathf.Max(1e-5f, dt));
                     _s += speed * dt;
                     var path = _plan.Path;
@@ -305,6 +310,18 @@ namespace Fifini.Runtime.Player
                 default:
                     return false;
             }
+        }
+
+        /// <summary>Manual Animator updates that produce no root motion mean the clock-driven mode is not working here.</summary>
+        void WarnIfNoRootMotion(float travel, float dt)
+        {
+            _runUpTime += dt;
+            _rootMotionTravel += travel;
+            if (_rootMotionWarned || !character.DriveFromSimClock || _runUpTime < 0.5f || _rootMotionTravel > 0.01f) return;
+            _rootMotionWarned = true;
+            Debug.LogWarning("[FiFini] The run-up got no root motion from the Animator in 0.5 s (manual Animator.Update " +
+                             "while the Animator is disabled). The player is moved at the minimum run speed; if it also " +
+                             "does not animate, untick 'Drive From Sim Clock' on PlayerCharacter.", this);
         }
 
         void StartKick()

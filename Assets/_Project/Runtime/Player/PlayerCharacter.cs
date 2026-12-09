@@ -1,4 +1,5 @@
 using System;
+using Fifini.Core.Player;
 using Fifini.Core.Time;
 using UnityEngine;
 
@@ -201,9 +202,9 @@ namespace Fifini.Runtime.Player
             return f.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(f.normalized, Vector3.up) : Quaternion.identity;
         }
 
-        // ---------- replay: root pose + animator state (index into PlayerAnimatorIds.States) + normalized time ----------
+        // ---------- replay: root pose + animator state (ReplayAnimState: blend-safe index + normalized time) ----------
 
-        public int StateSize => 7;
+        public int StateSize => 5 + ReplayAnimState.Size;
 
         public void WriteState(Span<float> dst)
         {
@@ -220,8 +221,7 @@ namespace Fifini.Runtime.Player
                     if (info.IsName(PlayerAnimatorIds.States[i])) { index = i; break; }
                 t = info.normalizedTime;
             }
-            dst[5] = index;
-            dst[6] = t;
+            ReplayAnimState.Encode(index, t, dst.Slice(5));
         }
 
         public void ReadState(ReadOnlySpan<float> src)
@@ -229,10 +229,11 @@ namespace Fifini.Runtime.Player
             var f = new Vector3(src[3], 0f, src[4]);
             transform.SetPositionAndRotation(new Vector3(src[0], src[1], src[2]),
                                              f.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(f.normalized) : transform.rotation);
-            int index = Mathf.RoundToInt(src[5]);
+            // A frame blended across a state change keeps the current pose (no snap to an unrelated state or time).
+            if (!ReplayAnimState.TryDecode(src.Slice(5), out int index, out float time)) return;
             if (index < 0 || index >= PlayerAnimatorIds.States.Length || Animator == null) return;
             if (Animator.runtimeAnimatorController == null) return;
-            Animator.Play(PlayerAnimatorIds.States[index], 0, Mathf.Max(0f, src[6]));
+            Animator.Play(PlayerAnimatorIds.States[index], 0, time);
             _stepDt = 0f;
             Animator.Update(0f);
             if (footIk != null) footIk.ClearGoals();

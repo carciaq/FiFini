@@ -425,4 +425,51 @@ namespace Fifini.Core.Tests
             Assert.True(maxFree > 0.005f, "free particles should move relative to the skinned shape");
         }
     }
+
+    public class C1ReplayStateTests
+    {
+        static float[] Frame(int state, float time)
+        {
+            var f = new float[ReplayAnimState.Size];
+            ReplayAnimState.Encode(state, time, f);
+            return f;
+        }
+
+        // What ReplayRecorder.Seek does with Interpolate on: a per-float lerp between two recorded frames.
+        static float[] Lerp(float[] a, float[] b, float t)
+        {
+            var r = new float[a.Length];
+            for (int i = 0; i < a.Length; i++) r[i] = a[i] + (b[i] - a[i]) * t;
+            return r;
+        }
+
+        [Fact]
+        public void SameStateBlendKeepsStateAndBlendsTime()
+        {
+            var blended = Lerp(Frame(3, 0.40f), Frame(3, 0.60f), 0.25f);
+            Assert.True(ReplayAnimState.TryDecode(blended, out int state, out float time));
+            Assert.Equal(3, state);
+            Assert.Equal(0.45f, time, 4);
+            // Looping states count loops in the normalized time, so a blend over a loop boundary stays monotonic.
+            Assert.True(ReplayAnimState.TryDecode(Lerp(Frame(1, 2.9f), Frame(1, 3.1f), 0.5f), out _, out time));
+            Assert.Equal(3.0f, time, 4);
+        }
+
+        [Fact]
+        public void BlendAcrossAStateChangeIsRejected()
+        {
+            // Non-integral index.
+            Assert.False(ReplayAnimState.TryDecode(Lerp(Frame(1, 0.9f), Frame(3, 0.05f), 0.3f), out _, out _));
+            // Integral by coincidence (1 and 3 halfway look like 2): index² gives it away.
+            Assert.False(ReplayAnimState.TryDecode(Lerp(Frame(1, 0.9f), Frame(3, 0.05f), 0.5f), out _, out _));
+            Assert.False(ReplayAnimState.TryDecode(Lerp(Frame(0, 0.9f), Frame(4, 0.05f), 0.5f), out _, out _));
+            // Unknown state (−1) round-trips; the caller ignores it.
+            Assert.True(ReplayAnimState.TryDecode(Frame(-1, 0f), out int s, out _));
+            Assert.Equal(-1, s);
+            // Exact frames decode.
+            Assert.True(ReplayAnimState.TryDecode(Lerp(Frame(1, 0.9f), Frame(3, 0.05f), 1f), out s, out float t));
+            Assert.Equal(3, s);
+            Assert.Equal(0.05f, t, 5);
+        }
+    }
 }
