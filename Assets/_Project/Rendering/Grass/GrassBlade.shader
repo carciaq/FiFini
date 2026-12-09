@@ -109,7 +109,7 @@ Shader "Fifini/GrassBlade"
                 half3 V = GetWorldSpaceNormalizeViewDir(positionWS);
                 half3 N = dot(normalWS, V) < 0 ? -normalWS : normalWS;
                 Light light = GetMainLight();
-                FifiniGrassLightTerms(FifiniGrassAlbedo(h, colorVariation), N, V, h, light.direction, light.color,
+                FifiniGrassLightTerms(FifiniGrassAlbedoAt(h, colorVariation, positionWS), N, V, h, light.direction, light.color,
                                       false, o.direct, o.ambient);
             #endif
                 return o;
@@ -119,7 +119,7 @@ Shader "Fifini/GrassBlade"
             {
                 float h = i.data.y;
                 half3 V = GetWorldSpaceNormalizeViewDir(i.positionWS);
-                half3 albedo = FifiniGrassAlbedo(h, i.data.z);
+                half3 albedo = FifiniGrassAlbedoAt(h, i.data.z, i.positionWS);
                 half3 color;
             #if defined(FIFINI_SHADING_GOURAUD)
                 Light light = GetMainLight(TransformWorldToShadowCoord(i.positionWS));

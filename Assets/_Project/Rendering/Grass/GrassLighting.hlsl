@@ -7,6 +7,8 @@
 #ifndef FIFINI_GRASS_LIGHTING_INCLUDED
 #define FIFINI_GRASS_LIGHTING_INCLUDED
 
+#include "Assets/_Project/Rendering/Shared/FifiniPitchLines.hlsl"
+
 CBUFFER_START(UnityPerMaterial)
     half4 _BaseColor;           // root colour
     half4 _TipColor;
@@ -24,6 +26,17 @@ half3 FifiniGrassAlbedo(float h, float colorVariation)
 {
     half3 c = lerp(_BaseColor.rgb, _TipColor.rgb, saturate(h));
     return lerp(c, _DryColor.rgb, saturate(colorVariation) * _ColorVariation);
+}
+
+// Painted pitch lines: blades growing on a marking carry the paint (same field as the pitch ground, via the globals
+// uploaded by Fifini.Runtime.Shared.PitchLineGlobals). Tips keep a little of their own colour.
+half3 FifiniGrassAlbedoAt(float h, float colorVariation, float3 positionWS)
+{
+    half3 c = FifiniGrassAlbedo(h, colorVariation);
+    float lineMask = FifiniPitchLineMaskGlobal(positionWS.xz, 0.03);
+    if (lineMask <= 0.0) return c;
+    half3 paint = (half3)(_FifiniPitchLineColor.rgb * _FifiniPitchLineParams3.z) * (0.8h + 0.2h * (half)saturate(h));
+    return lerp(c, paint, (half)(lineMask * (0.95 - 0.25 * saturate(h))));
 }
 
 half FifiniGrassAO(float h)

@@ -120,4 +120,10 @@ Plan steps 13, 50–52.
 - **C2 Set pieces** (`ws/c2-setpieces`), plan steps 39–44.
 - **C3 Focus modes** (`ws/c3-focus`), plan steps 48–49.
 
-Their detailed briefs are written once stage B is merged, against the code that exists then.
+Status: all three are merged (PRs #11, #12, #13; Unity check in #14). Their final interfaces are in `CONTRACTS.md`.
+
+## Stage D
+
+- **D Performance, polish & build** (`ws/d-integration`), plan steps 53–56: benchmark mode and profiler markers,
+  allocation-free hot paths, Low/High quality presets, edge-case tests, build scripts, and removing the temporary
+  test inputs (`BallTestKick`, `PlayerTestInput`) from builds.

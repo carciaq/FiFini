@@ -157,7 +157,7 @@ Shader "Fifini/GrassShell"
                 normalWS = float3(0, 1, 0);     // shells have no per-vertex normal variation to interpolate
             #endif
                 half3 V = GetWorldSpaceNormalizeViewDir(i.positionWS);
-                half3 color = FifiniGrassShade(FifiniGrassAlbedo(h, colorVariation), normalWS, V, i.positionWS, h);
+                half3 color = FifiniGrassShade(FifiniGrassAlbedoAt(h, colorVariation, i.positionWS), normalWS, V, i.positionWS, h);
                 return half4(MixFog(color, i.data.w), 1.0);
             }
             ENDHLSL
