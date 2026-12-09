@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PitchGround
+  m_Shader: {fileID: 4800000, guid: 98034b0325a68b6efb1e58b49d6463a8, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _CentreCircleRadius: 9.15
+    - _CornerArcRadius: 1
+    - _CrossStripes: 0
+    - _DetailStrength: 0.12
+    - _GoalAreaDepth: 5.5
+    - _GoalAreaHalfWidth: 9.16
+    - _GoalHalfWidth: 3.66
+    - _LineBrightness: 1
+    - _LineSmoothness: 0.3
+    - _LineWear: 0.18
+    - _LineWidth: 0.12
+    - _NoiseScale: 0.12
+    - _NoiseStrength: 0.45
+    - _PenaltyArcRadius: 9.15
+    - _PenaltyAreaDepth: 16.5
+    - _PenaltyAreaHalfWidth: 20.16
+    - _PenaltySpotDistance: 11
+    - _PitchHalfWidth: 34
+    - _PitchLength: 105
+    - _Smoothness: 0.25
+    - _SpotRadius: 0.11
+    - _StripeContrast: 0.14
+    - _StripeViewDependence: 0.6
+    - _StripeWidth: 5.5
+    - _WearAmount: 0.3
+    m_Colors:
+    - _GrassColorA: {r: 0.20999995, g: 0.42999998, b: 0.12999997, a: 1}
+    - _GrassColorB: {r: 0.13999996, g: 0.32999998, b: 0.09999997, a: 1}
+    - _LineColor: {r: 0.93, g: 0.94, b: 0.91, a: 1}
+    - _RunOffColor: {r: 0.16999996, g: 0.35999998, b: 0.11999995, a: 1}
+    - _WearColor: {r: 0.29999998, g: 0.25999996, b: 0.15999997, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
