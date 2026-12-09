@@ -209,7 +209,7 @@ namespace Fifini.Core.Tests
         {
             Assert.InRange(FocusFraming.OrbitAngle(30f, 12f), 0f, 2f * MathF.PI);
             Assert.InRange(FocusFraming.OrbitAngle(-5f, 90f), 0f, 2f * MathF.PI);
-            Assert.Equal(FocusFraming.OrbitAngle(0f, 0f, 90f), MathF.PI / 2f, 4);
+            Assert.Equal(MathF.PI / 2f, FocusFraming.OrbitAngle(0f, 0f, 90f), 4);
         }
 
         [Fact]
