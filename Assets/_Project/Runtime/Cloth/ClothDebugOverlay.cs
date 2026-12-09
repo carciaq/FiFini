@@ -8,11 +8,11 @@ namespace Fifini.Runtime.Cloth
     /// <summary>
     /// Debug views of a cloth through <see cref="DebugLines"/>, driven by <see cref="SimSettings.Overlays"/>:
     /// <list type="bullet">
-    /// <item><see cref="DebugOverlay.Springs"/>: springs coloured by type (structural cyan, shear yellow, bend magenta),
+    /// <item><see cref="DebugOverlays.Springs"/>: springs coloured by type (structural cyan, shear yellow, bend magenta),
     /// tinted red when stretched and blue when compressed (full tint at ±<see cref="strainForFullTint"/>).</item>
-    /// <item><see cref="DebugOverlay.PinnedParticles"/>: a small cross on every pinned particle.</item>
-    /// <item><see cref="DebugOverlay.Normals"/>: vertex normals.</item>
-    /// <item><see cref="DebugOverlay.Colliders"/>: the cloth's capsule and sphere colliders.</item>
+    /// <item><see cref="DebugOverlays.PinnedParticles"/>: a small cross on every pinned particle.</item>
+    /// <item><see cref="DebugOverlays.Normals"/>: vertex normals.</item>
+    /// <item><see cref="DebugOverlays.Colliders"/>: the cloth's capsule and sphere colliders.</item>
     /// </list>
     /// </summary>
     [DisallowMultipleComponent]
@@ -48,10 +48,10 @@ namespace Fifini.Runtime.Cloth
             var cloth = source.Cloth;
             if (cloth == null) return;
             var s = host.Settings;
-            if (s.Has(DebugOverlay.Springs)) DrawSprings(cloth);
-            if (s.Has(DebugOverlay.PinnedParticles)) DrawPins(cloth);
-            if (s.Has(DebugOverlay.Normals)) DrawNormals(cloth);
-            if (s.Has(DebugOverlay.Colliders)) DrawColliders(cloth);
+            if (s.Has(DebugOverlays.Springs)) DrawSprings(cloth);
+            if (s.Has(DebugOverlays.PinnedParticles)) DrawPins(cloth);
+            if (s.Has(DebugOverlays.Normals)) DrawNormals(cloth);
+            if (s.Has(DebugOverlays.Colliders)) DrawColliders(cloth);
         }
 
         void DrawSprings(ClothSystem cloth)

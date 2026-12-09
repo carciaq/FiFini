@@ -94,7 +94,7 @@ Plan steps 45–46. Contract: `CONTRACTS.md` § 6.
    properties: base map, color, normal map, smoothness, metallic.
 2. `ShadingLighting.hlsl` with reusable functions so grass/net/cloth shaders can support the same modes.
 3. `ShadingModeSwitcher` runtime component that sets the global keyword from `SimSettings.Shading`.
-4. Barycentric wireframe overlay (`DebugOverlay.Wireframe`) usable on any mesh (renderer feature or
+4. Barycentric wireframe overlay (`DebugOverlays.Wireframe`) usable on any mesh (renderer feature or
    second material pass).
 5. A demo scene step (500–599) is optional; mainly provide materials other workstreams can use.
 

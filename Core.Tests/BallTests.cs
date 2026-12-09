@@ -117,5 +117,22 @@ namespace Fifini.Core.Tests
             Run(b, 0.8f);
             Assert.True(b.State.Velocity.X > 0.3f);
         }
+        [Fact]
+        public void ReadStateRenormalizesABlendedOrientation()
+        {
+            var b = new BallSimulator(new BallParams(), new PhysicsEnvironment());
+            var buf = new float[b.StateSize];
+            b.Place(new Vector3(0, 0.11f, 5));
+            b.State.Orientation = Quaternion.Normalize(new Quaternion(0.3f, 0.2f, 0.1f, 0.9f));
+            b.WriteState(buf);
+            for (int i = 9; i < 13; i++) buf[i] *= 0.6f;          // what a blend of two nearby frames can produce
+            b.ReadState(buf);
+            Assert.Equal(1f, b.State.Orientation.Length(), 4);
+
+            var before = b.State.Orientation;
+            for (int i = 9; i < 13; i++) buf[i] = 0f;             // blend of opposite-sign frames cancels out
+            b.ReadState(buf);
+            Assert.Equal(before, b.State.Orientation);
+        }
     }
 }

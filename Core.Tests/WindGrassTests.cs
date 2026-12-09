@@ -62,8 +62,8 @@ namespace Fifini.Core.Tests
         public void QualityProfilesScaleTheBudget()
         {
             var settings = new SimSettings();
-            var high = GrassQualityProfile.For(QualityLevel.High);
-            var low = GrassQualityProfile.For(QualityLevel.Low);
+            var high = GrassQualityProfile.For(SimQuality.High);
+            var low = GrassQualityProfile.For(SimQuality.Low);
             Assert.Equal(settings.GrassDensity, high.EffectiveDensity(settings.GrassDensity));
             Assert.True(low.EffectiveDensity(settings.GrassDensity) < high.EffectiveDensity(settings.GrassDensity));
             Assert.True(low.BladeFarDistance < high.BladeFarDistance);

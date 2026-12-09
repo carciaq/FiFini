@@ -147,7 +147,7 @@ namespace Fifini.Runtime
             float scale = Simulator.Params.Radius / Mathf.Max(1e-4f, meshRadius);
             transform.localScale = new Vector3(scale, scale, scale);
 
-            if (_host != null && _host.Settings != null && _host.Settings.Overlays != DebugOverlay.None)
+            if (_host != null && _host.Settings != null && _host.Settings.Overlays != DebugOverlays.None)
                 DrawOverlays(_host.Settings);
         }
 
@@ -190,7 +190,7 @@ namespace Fifini.Runtime
             var state = Simulator.State;
             Vector3 pos = transform.position;
 
-            if (settings.Has(DebugOverlay.Trajectory))
+            if (settings.Has(DebugOverlays.Trajectory))
             {
                 if (_trail.Count > 1) DebugLines.Polyline(_trail, TrailColor);
                 if (!Simulator.OnGround && state.Velocity.LengthSquared() > 0.25f)
@@ -203,7 +203,7 @@ namespace Fifini.Runtime
                 }
             }
 
-            if (settings.Has(DebugOverlay.BallForces))
+            if (settings.Has(DebugOverlays.BallForces))
             {
                 var f = Simulator.LastForces;
                 DebugLines.Arrow(pos, f.Gravity.ToUnity() * forceArrowScale, GravityColor);
@@ -220,7 +220,7 @@ namespace Fifini.Runtime
                 }
             }
 
-            if (settings.Has(DebugOverlay.SolverTrials) && LastSolution != null)
+            if (settings.Has(DebugOverlays.SolverTrials) && LastSolution != null)
             {
                 var trials = LastSolution.TrialPaths;
                 for (int t = 0; t < trials.Count; t++)
@@ -237,7 +237,7 @@ namespace Fifini.Runtime
                 DebugLines.Circle(target, Vector3.forward, Simulator.Params.Radius, c);
             }
 
-            if (settings.Has(DebugOverlay.Colliders))
+            if (settings.Has(DebugOverlays.Colliders))
             {
                 foreach (var o in Simulator.Obstacles)
                     if (o is Fifini.Core.Physics.CapsuleShape cap) DrawCapsule(cap);

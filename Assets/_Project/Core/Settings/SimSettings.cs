@@ -11,7 +11,7 @@ namespace Fifini.Core.Settings
     public enum FocusTarget { Full, Flag, Net, Player, Ball, Grass }
 
     [System.Flags]
-    public enum DebugOverlay
+    public enum DebugOverlays
     {
         None = 0,
         Wireframe = 1 << 0,
@@ -26,7 +26,7 @@ namespace Fifini.Core.Settings
         Skeleton = 1 << 9,
     }
 
-    public enum QualityLevel { Low, High }
+    public enum SimQuality { Low, High }
 
     /// <summary>
     /// Single source of truth for every user-tweakable parameter. The UI writes here; systems read from here.
@@ -55,8 +55,8 @@ namespace Fifini.Core.Settings
         // Rendering / presentation
         public ShadingMode Shading = ShadingMode.Pbr;
         public FocusTarget Focus = FocusTarget.Full;
-        public DebugOverlay Overlays = DebugOverlay.None;
-        public QualityLevel Quality = QualityLevel.High;
+        public DebugOverlays Overlays = DebugOverlays.None;
+        public SimQuality Quality = SimQuality.High;
 
         /// <summary>Grass blades per m² near the camera.</summary>
         public float GrassDensity = 600f;
@@ -66,6 +66,6 @@ namespace Fifini.Core.Settings
             Physics = new PhysicsEnvironment(new NoiseWindField(Wind));
         }
 
-        public bool Has(DebugOverlay overlay) => (Overlays & overlay) != 0;
+        public bool Has(DebugOverlays overlay) => (Overlays & overlay) != 0;
     }
 }

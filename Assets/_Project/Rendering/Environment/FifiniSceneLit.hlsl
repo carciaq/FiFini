@@ -1,6 +1,9 @@
 // Shared lighting + passes for B4's procedural scene shaders (pitch ground, stands).
-// PBR path = URP's UniversalFragmentPBR, so these surfaces match URP Lit objects. B5 can later route
-// FifiniShadeScene() through its Flat / Gouraud / Phong functions (CONTRACTS § 6).
+// Lighting goes through B5's FifiniShadeSurface() (CONTRACTS § 6): PBR (UniversalFragmentPBR, identical to URP Lit)
+// when no shading keyword is set, Blinn-Phong for FIFINI_SHADING_FLAT / GOURAUD / PHONG. Flat mode uses the face
+// normal; Gouraud uses the per-pixel model here (no per-vertex varyings in these passes), which looks the same on
+// these large, flat, low-curvature surfaces. Forward passes must declare
+//   #pragma multi_compile _ FIFINI_SHADING_FLAT FIFINI_SHADING_GOURAUD FIFINI_SHADING_PHONG
 //
 // Usage in a .shader pass:
 //   1. #include this file's dependencies via the shader's own Input file, which must
@@ -13,6 +16,7 @@
 
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+#include "Assets/_Project/Rendering/Shading/ShadingLighting.hlsl"
 
 struct FifiniSceneAttributes
 {
@@ -58,8 +62,9 @@ half4 FifiniShadeScene(FifiniSceneVaryings i, FifiniSurface s, half3 normalWS)
 {
     InputData inputData = (InputData)0;
     inputData.positionWS = i.positionWS;
-    inputData.normalWS = normalWS;
     inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(i.positionWS);
+    normalWS = FifiniShadingNormal(i.positionWS, inputData.viewDirectionWS, normalWS);   // face normal in Flat mode
+    inputData.normalWS = normalWS;
 #if defined(MAIN_LIGHT_CALCULATE_SHADOWS)
     inputData.shadowCoord = TransformWorldToShadowCoord(i.positionWS);
 #else
@@ -81,7 +86,7 @@ half4 FifiniShadeScene(FifiniSceneVaryings i, FifiniSurface s, half3 normalWS)
     surface.alpha = 1;
     surface.normalTS = half3(0, 0, 1);
 
-    half4 color = UniversalFragmentPBR(inputData, surface);
+    half4 color = FifiniShadeSurface(inputData, surface);
     color.rgb = MixFog(color.rgb, inputData.fogCoord);
     color.a = 1;
     return color;

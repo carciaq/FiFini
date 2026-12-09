@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Fifini.Runtime.Grass
 {
     /// <summary>
-    /// Draws wind arrows on a grid over the grass when <see cref="DebugOverlay.WindVectors"/> is on.
+    /// Draws wind arrows on a grid over the grass when <see cref="DebugOverlays.WindVectors"/> is on.
     /// Samples the CPU field (<c>SimSettings.Physics.WindAt</c>): the grass bends with the GPU copy of the same field.
     /// </summary>
     public sealed class WindDebugOverlay : MonoBehaviour
@@ -18,7 +18,7 @@ namespace Fifini.Runtime.Grass
         void Update()
         {
             var host = SimulationHost.Instance;
-            if (host == null || !host.Settings.Has(DebugOverlay.WindVectors)) return;
+            if (host == null || !host.Settings.Has(DebugOverlays.WindVectors)) return;
             Camera cam = Camera.main;
             Vector3 c = cam != null ? cam.transform.position + cam.transform.forward * radius : Vector3.zero;
             float t = host.Clock.Time;

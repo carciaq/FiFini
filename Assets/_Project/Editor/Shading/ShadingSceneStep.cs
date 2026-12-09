@@ -5,7 +5,7 @@ namespace Fifini.EditorTools.Shading
 {
     /// <summary>
     /// B5 · 500: the shading-mode switch (global keyword from SimSettings.Shading, URP Lit objects shown with
-    /// Fifini/Shaded copies in the classic modes) and the barycentric wireframe overlay (DebugOverlay.Wireframe).
+    /// Fifini/Shaded copies in the classic modes) and the barycentric wireframe overlay (DebugOverlays.Wireframe).
     /// Both reference their shaders so player builds include them.
     /// </summary>
     public sealed class ShadingSceneStep : ISceneBuildStep

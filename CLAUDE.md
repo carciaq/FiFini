@@ -16,6 +16,9 @@ conventions) before writing code.
 - **Don't commit `.meta` files you created by hand** — Unity generates them; the user commits them after import.
 - Units: SI (m, s, kg). Coordinates: origin = centre of the goal line, Y up, +Z into the pitch,
   +X toward the simulated corner flag. Core vectors map 1:1 to Unity vectors.
+- **Don't give public `Fifini.Core` types the simple name of a Unity type** (`QualityLevel`, `DebugOverlay`,
+  `Light`, `Camera`, …): files that import both namespaces stop compiling (CS0104). The EditMode test
+  `NameClashTests` checks this in Unity; prefix with `Sim`/`Fifini` or pick another name.
 - Simulations advance only through `SimClock` (never `Time.deltaTime` / `Time.timeScale` inside physics).
 - No real clubs, brands, players or trademarks in assets or text.
 - Shaders: URP-compatible HLSL; include `Rendering/Shared/FifiniNoise.hlsl` for wind, never re-implement it.
