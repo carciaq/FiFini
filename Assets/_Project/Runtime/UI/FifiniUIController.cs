@@ -7,6 +7,7 @@ using Fifini.Core.Time;
 using Fifini.Runtime.Replay;
 using UnityEngine;
 using UnityEngine.UIElements;
+using QualityLevel = Fifini.Core.Settings.QualityLevel;
 using NVector3 = System.Numerics.Vector3;
 
 namespace Fifini.Runtime.UI

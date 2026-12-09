@@ -60,7 +60,13 @@ namespace Fifini.Tests.Shading
             {
                 Assert.IsNotNull(copy);
                 Assert.AreEqual(FifiniShadedMaterials.ShaderName, copy.shader.name);
-                Assert.AreEqual(new Color(0.2f, 0.4f, 0.6f, 1f), copy.GetColor("_BaseColor"));
+                // Per channel with a tolerance: in a linear-colour-space project Unity stores colours converted to
+                // linear and converts them back on GetColor, so an exact struct comparison fails on float rounding.
+                var baseColor = copy.GetColor("_BaseColor");
+                Assert.AreEqual(0.2f, baseColor.r, 1e-4f);
+                Assert.AreEqual(0.4f, baseColor.g, 1e-4f);
+                Assert.AreEqual(0.6f, baseColor.b, 1e-4f);
+                Assert.AreEqual(1f, baseColor.a, 1e-4f);
                 Assert.AreEqual(0.8f, copy.GetFloat("_Smoothness"), 1e-5f);
                 Assert.AreEqual(0.3f, copy.GetFloat("_Metallic"), 1e-5f);
                 Assert.AreEqual(0.4f, copy.GetFloat("_Cutoff"), 1e-5f);

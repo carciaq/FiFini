@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Fifini.Core.Settings;
 using UnityEngine;
 using UnityEngine.Rendering;
+using DebugOverlay = Fifini.Core.Settings.DebugOverlay;
 
 namespace Fifini.Runtime.Shading
 {
