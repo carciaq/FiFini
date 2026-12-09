@@ -77,8 +77,9 @@ namespace Fifini.Core.Focus
         /// <summary>The card of a focus, or null for <see cref="FocusTarget.Full"/>.</summary>
         public static FocusCardText Get(FocusTarget target)
         {
-            int i = (int)target;
-            return i >= 0 && i < Cards.Length ? Cards[i] : null;
+            for (int i = 0; i < Cards.Length; i++)
+                if (Cards[i] != null && Cards[i].Target == target) return Cards[i];
+            return null;
         }
     }
 }

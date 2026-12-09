@@ -39,6 +39,9 @@ namespace Fifini.Runtime.Focus
             public CinemachineCamera camera;
             [Tooltip("Transform the camera follows and looks at; moved by the director every frame.")]
             public Transform aim;
+
+            [NonSerialized] public CinemachineFollow follow;
+            [NonSerialized] public bool followLookedUp;
         }
 
         [SerializeField] List<Slot> slots = new List<Slot>();
@@ -181,8 +184,12 @@ namespace Fifini.Runtime.Focus
             }
             slot.aim.rotation = Quaternion.identity;
 
-            var follow = slot.camera.GetComponent<CinemachineFollow>();
-            if (follow != null) follow.FollowOffset = shot.Offset.ToUnity();
+            if (!slot.followLookedUp)
+            {
+                slot.follow = slot.camera.GetComponent<CinemachineFollow>();
+                slot.followLookedUp = true;
+            }
+            if (slot.follow != null) slot.follow.FollowOffset = shot.Offset.ToUnity();
         }
 
         // ---------- switching ----------

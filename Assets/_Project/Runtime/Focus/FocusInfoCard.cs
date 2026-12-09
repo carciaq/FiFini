@@ -34,6 +34,7 @@ namespace Fifini.Runtime.Focus
         Button _toggle;
         FocusTarget _shown = (FocusTarget)(-1);
         float _nextRefresh;
+        float _nextDocumentSearch;
         readonly StringBuilder _sb = new StringBuilder(512);
 
         void Awake() => Collapsed = startCollapsed;
@@ -48,7 +49,12 @@ namespace Fifini.Runtime.Focus
 
         void Update()
         {
-            if (document == null) document = FindFirstObjectByType<UIDocument>();
+            // The scene step binds B6's document; without one, look for any UIDocument once per second.
+            if (document == null && Time.unscaledTime >= _nextDocumentSearch)
+            {
+                _nextDocumentSearch = Time.unscaledTime + 1f;
+                document = FindFirstObjectByType<UIDocument>();
+            }
             var root = document != null ? document.rootVisualElement : null;
             if (root == null) return;
             // UIDocument rebuilds its tree when re-enabled or live-reloaded: attach to the new one.

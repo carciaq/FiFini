@@ -133,7 +133,7 @@ namespace Fifini.Runtime.Focus
             sb.Append(name).Append(": ").Append(value.ToString(Inv)).Append('\n');
 
         static void Line(StringBuilder sb, string name, string value) =>
-            sb.Append(name).Append(':').Append(value != null ? " " + value : "").Append('\n');
+            sb.Append(name).Append(": ").Append(value).Append('\n');
 
         static string F(float v) => v.ToString("F2", Inv);
     }

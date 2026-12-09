@@ -55,10 +55,13 @@ namespace Fifini.Core.Focus
 
         public static int Count => Table.Length;
 
+        /// <summary>The profile of <paramref name="target"/> (searched by value, so the enum order doesn't matter);
+        /// Full view's profile for an unknown value.</summary>
         public static FocusProfile Get(FocusTarget target)
         {
-            int i = (int)target;
-            return i >= 0 && i < Table.Length ? Table[i] : Table[0];
+            for (int i = 0; i < Table.Length; i++)
+                if (Table[i].Target == target) return Table[i];
+            return Table[0];
         }
 
         /// <summary>Finds the focus whose camera has this name (case-insensitive). False for any other camera.</summary>
