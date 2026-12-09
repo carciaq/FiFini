@@ -34,6 +34,9 @@ namespace Fifini.Runtime.Player
 
         void Update()
         {
+            // Stage D: developer-only keys. Off in release builds (FiFini ▸ Debug ▸ Test Inputs in the editor,
+            // -fifiniDebug in a build).
+            if (!Fifini.Runtime.Diagnostics.DebugToggles.TestInputs) return;
             if (kicker == null || ball == null) return;
             if (Pressed(0)) Penalty();
             if (Pressed(1)) FreeKick();

@@ -3,6 +3,8 @@ using Fifini.Core.Grass;
 using Fifini.Core.Settings;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Fifini.Core.Diagnostics;
+using Fifini.Runtime.Diagnostics;
 
 namespace Fifini.Runtime.Grass
 {
@@ -145,9 +147,15 @@ namespace Fifini.Runtime.Grass
 
         void LateUpdate()
         {
+            using (FifiniProfiling.Measure(SimSystem.Grass)) LateUpdateGrass();   // Stage D: profiler marker
+        }
+
+        void LateUpdateGrass()
+        {
             var host = SimulationHost.Instance;
             SimSettings settings = host != null ? host.Settings : null;
-            var profile = GrassQualityProfile.For(settings != null ? settings.Quality : SimQuality.High);
+            // Stage D: shared read-only profile (GrassQualityProfile.For allocated a new one every frame).
+            var profile = SimQualityPreset.Shared(settings != null ? settings.Quality : SimQuality.High).Grass;
             float density = profile.EffectiveDensity(settings != null ? settings.GrassDensity : 600f);
             float simTime = host != null && host.Clock != null ? host.Clock.Time : 0f;
             float dt = _hasLastTime ? simTime - _lastSimTime : 0f;

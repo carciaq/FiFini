@@ -50,6 +50,9 @@ namespace Fifini.Runtime
 
         void Update()
         {
+            // Stage D: developer-only keys. Off in release builds (FiFini ▸ Debug ▸ Test Inputs in the editor,
+            // -fifiniDebug in a build).
+            if (!Fifini.Runtime.Diagnostics.DebugToggles.TestInputs) return;
             if (ball == null) return;
             if (Pressed(KeyId.Kick)) KickAtRandomTarget();
             if (Pressed(KeyId.Reset)) ball.ResetToStart();

@@ -3,6 +3,7 @@ using Fifini.Core.Cloth;
 using Fifini.Core.Physics;
 using Fifini.Core.Settings;
 using Fifini.Core.Time;
+using Fifini.Runtime.Replay;
 using UnityEngine;
 using NVector3 = System.Numerics.Vector3;
 using NMatrix = System.Numerics.Matrix4x4;
@@ -50,6 +51,12 @@ namespace Fifini.Runtime.Cloth
         bool _scaleWarned;
         Vector3[] _pinLocal;
         Matrix4x4 _lastMatrix;
+
+        /// <summary>Quality level the cloth was built with (Stage D: grid resolution follows SimSettings.Quality).</summary>
+        SimQuality _builtQuality = SimQuality.High;
+
+        /// <summary>The preset of the quality level the cloth is built with; subclasses scale their resolution by it.</summary>
+        protected SimQualityPreset Quality => SimQualityPreset.Shared(_builtQuality);
 
         /// <summary>Builds the cloth in the component's local space (metres, Y up).</summary>
         protected abstract ClothSystem CreateCloth(ClothSettings settings, PhysicsEnvironment environment);
@@ -144,6 +151,7 @@ namespace Fifini.Runtime.Cloth
             if (wasRegistered) Unregister();
 
             var settings = CurrentSettings();
+            if (_host != null && _host.Settings != null && Application.isPlaying) _builtQuality = _host.Settings.Quality;
             var env = _host != null && _host.Settings != null ? _host.Settings.Physics : new PhysicsEnvironment();
             var cloth = CreateCloth(settings, env);
             if (cloth == null) return;
@@ -174,6 +182,9 @@ namespace Fifini.Runtime.Cloth
             {
                 cloth.Settings = Slot(settings);
                 cloth.Environment = settings.Physics;
+                // Stage D: the quality preset scales the solver iterations (the user's preset value is kept).
+                var q = SimQualityPreset.Shared(settings.Quality);
+                cloth.IterationScale = preset == ClothPresetSlot.Shirt ? q.ShirtIterationScale : q.ClothIterationScale;
             }
             if (pinsFollowTransform) FollowTransform();
             BeforeStep(dt, time);
@@ -247,9 +258,25 @@ namespace Fifini.Runtime.Cloth
 
         protected virtual void Update()
         {
+            if (Application.isPlaying && QualityResolutionChanged()) _rebuildRequested = true;
             if (!_rebuildRequested) return;
             _rebuildRequested = false;
             if (isActiveAndEnabled) Rebuild();
+        }
+
+        /// <summary>Override to false for cloth whose resolution does not depend on the quality (e.g. the shirt).</summary>
+        protected virtual bool ResolutionFollowsQuality => true;
+
+        /// <summary>
+        /// Stage D: the quality changed since the cloth was built, so rebuild it at the new resolution. Never while a
+        /// replay plays (the rebuilt cloth no longer matches the recording; the recorder starts a new one afterwards).
+        /// </summary>
+        bool QualityResolutionChanged()
+        {
+            if (!ResolutionFollowsQuality || _host == null || _host.Settings == null || Cloth == null) return false;
+            if (_host.Settings.Quality == _builtQuality) return false;
+            var replay = ReplayController.Instance;
+            return replay == null || !replay.InReplay;
         }
     }
 }

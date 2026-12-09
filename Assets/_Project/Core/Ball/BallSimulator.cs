@@ -94,6 +94,7 @@ namespace Fifini.Core.Ball
 
         public void Step(float dt, float time)
         {
+            if (!(dt > 0f) || !float.IsFinite(dt)) return;
             PreviousState = State;
             Vector3 from = State.Position;
             StepState(ref State, dt, time, Params, Environment, out var forces);
@@ -101,7 +102,32 @@ namespace Fifini.Core.Ball
             ResolveObstacles(from);
             ResolveGround(dt);
             IntegrateOrientation(dt);
+            if (!IsFinite(State)) Recover();
             SyncShape();
+        }
+
+        /// <summary>Number of steps in which a non-finite value was detected and the ball was put back (Stage D).</summary>
+        public int RecoveryCount { get; private set; }
+
+        /// <summary>The last finite position, where a ball with a non-finite state is put back at rest.</summary>
+        Vector3 _lastFinitePosition = new Vector3(0f, 0.11f, 11f);
+
+        static bool IsFinite(in BallState s) =>
+            VectorUtil.IsFinite(s.Position) && VectorUtil.IsFinite(s.Velocity) && VectorUtil.IsFinite(s.AngularVelocity)
+            && float.IsFinite(s.Orientation.X) && float.IsFinite(s.Orientation.Y) && float.IsFinite(s.Orientation.Z)
+            && float.IsFinite(s.Orientation.W);
+
+        /// <summary>NaN/∞ guard: never let a bad value spread to the net, the replay or the camera.</summary>
+        void Recover()
+        {
+            RecoveryCount++;
+            Vector3 p = IsFinite(PreviousState) ? PreviousState.Position : _lastFinitePosition;
+            p.Y = MathF.Max(p.Y, GroundHeight + Params.Radius);
+            State = new BallState(p);
+            PreviousState = State;
+            LastForces = default;
+            OnGround = p.Y <= GroundHeight + Params.Radius + 1e-4f;
+            Rolling = false;
         }
 
         /// <summary>Aerodynamic + gravity forces on a ball in state <paramref name="s"/> at time <paramref name="time"/>.</summary>
@@ -269,6 +295,7 @@ namespace Fifini.Core.Ball
 
         void SyncShape()
         {
+            if (VectorUtil.IsFinite(State.Position)) _lastFinitePosition = State.Position;
             Shape.Center = State.Position;
             Shape.Velocity = State.Velocity;
             Shape.Radius = Params.Radius;

@@ -49,8 +49,10 @@ namespace Fifini.Runtime.Cloth
 
         protected override ClothSystem CreateCloth(ClothSettings settings, PhysicsEnvironment environment)
         {
+            // Stage D: particle count per side follows the quality preset (Low = 75 %).
             return ClothLayouts.CreateCornerFlag(replayId, System.Numerics.Vector3.Zero, poleHeight, poleRadius,
-                                                 width, height, resolutionX, resolutionY, restDirection.ToNumerics(),
+                                                 width, height, Quality.ScaledFlagResolution(resolutionX),
+                                                 Quality.ScaledFlagResolution(resolutionY), restDirection.ToNumerics(),
                                                  settings, environment);
         }
 
