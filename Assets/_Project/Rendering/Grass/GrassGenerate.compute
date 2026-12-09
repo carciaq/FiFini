@@ -1,0 +1,124 @@
+// Generates the visible blade instances for this frame.
+// Dispatch (ceil(maxCandidates / 64), visibleChunkCount, 1). Each thread is one candidate blade of one chunk:
+//   deterministic jittered position (hash of chunk + index) → stable distance LOD (index-ordered thinning)
+//   → per-blade frustum test → wind bend (FifiniWind, same field as the CPU) + trample → append.
+// The instance count is accumulated per thread group in groupshared memory, then added once to the
+// indirect draw arguments (uint 1 = instanceCount), and clamped to the buffer capacity by ClampCount.
+#pragma kernel Generate
+#pragma kernel ClampCount
+
+#include "Assets/_Project/Rendering/Shared/FifiniNoise.hlsl"
+#include "GrassCommon.hlsl"
+
+#define GROUP_SIZE 64
+
+StructuredBuffer<float4> _Chunks;       // xy chunk min (x, z), z chunk size, w candidate count in this chunk
+RWStructuredBuffer<FifiniGrassBlade> _Blades;
+RWByteAddressBuffer _DrawArgs;          // IndirectDrawArgs: vertexCountPerInstance, instanceCount, startVertex, startInstance
+SamplerState fifini_linear_clamp_sampler;
+
+uint _Capacity;
+uint _CandidatesPerChunk;
+float4 _CameraPositionLod;              // xyz camera, w unused
+float4 _LodDistances;                   // x blade near, y blade far
+float4 _FrustumPlanes[6];               // xyz normal, w distance (point inside when dot(n,p) + w >= 0)
+float4 _BladeShape;                     // x height, y height variation, z width, w lean
+float _TrampleEnabled;
+
+groupshared uint gsCount;
+groupshared uint gsBase;
+
+bool InsideFrustum(float3 p, float radius)
+{
+    [unroll] for (int i = 0; i < 6; i++)
+        if (dot(_FrustumPlanes[i].xyz, p) + _FrustumPlanes[i].w < -radius) return false;
+    return true;
+}
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void Generate(uint3 groupId : SV_GroupID, uint3 localId : SV_GroupThreadID)
+{
+    if (localId.x == 0) gsCount = 0;
+    GroupMemoryBarrierWithGroupSync();
+
+    float4 chunk = _Chunks[groupId.y];
+    uint index = groupId.x * GROUP_SIZE + localId.x;
+    uint candidates = (uint)chunk.w;
+    bool keep = index < candidates;
+
+    FifiniGrassBlade blade = (FifiniGrassBlade)0;
+    if (keep)
+    {
+        // Chunk identity from its position (stable across frames whatever the visible list order is).
+        int2 cid = (int2)floor(chunk.xy / max(chunk.z, 1e-3) + 0.5);
+        uint seed = FifiniHash3(cid.x, cid.y, (int)index);
+        float r0 = FifiniHashToUnit(seed);
+        float r1 = FifiniHashToUnit(FifiniHash(seed ^ 0x9E3779B9u));
+        float r2 = FifiniHashToUnit(FifiniHash(seed + 0x7F4A7C15u));
+        float r3 = FifiniHashToUnit(FifiniHash(seed ^ 0x85EBCA6Bu));
+        float r4 = FifiniHashToUnit(FifiniHash(seed + 0xC2B2AE35u));
+        float r5 = FifiniHashToUnit(FifiniHash(seed ^ 0x27D4EB2Fu));
+
+        float3 root = float3(chunk.x + r0 * chunk.z, 0.0, chunk.y + r1 * chunk.z);
+        float2 areaMax = _FifiniGrassArea.xy + _FifiniGrassArea.zw;
+        keep = all(root.xz >= _FifiniGrassArea.xy) && all(root.xz <= areaMax);
+
+        float height = _BladeShape.x * (1.0 + _BladeShape.y * (r2 * 2.0 - 1.0));
+        float dist = distance(_CameraPositionLod.xyz, root + float3(0, height * 0.5, 0));
+        float density = FifiniGrassDensityFactor(dist, _LodDistances.x, _LodDistances.y);
+        float rank = ((float)index + 0.5) / (float)_CandidatesPerChunk;
+        keep = keep && rank < density;
+        keep = keep && InsideFrustum(root + float3(0, height * 0.5, 0), height + 0.05);
+
+        if (keep)
+        {
+            float growIn = saturate((density - rank) / (0.15 * max(density, 1e-3)));
+            height *= lerp(0.2, 1.0, growIn);
+            float stiffness = 0.7 + 0.6 * r3;
+
+            float3 mid = root + float3(0, height * 0.6, 0);
+            float3 windNow = FifiniWind(mid, _FifiniSimTime);
+            float3 windLag = FifiniWind(mid, _FifiniSimTime - FIFINI_GRASS_SWAY_LAG);
+            float2 bend = FifiniGrassBend(windNow, windLag, stiffness);
+            // Small per-blade flutter on top of the gust response, proportional to wind strength.
+            float speed = length(windNow.xz);
+            float flutter = sin(_FifiniSimTime * (7.0 + 5.0 * r4) + r5 * 6.2831853) * 0.06 * saturate(speed / 10.0);
+            bend += (speed > 1e-3 ? windNow.xz / speed : float2(0, 0)) * flutter;
+
+            float3 trample = 0;
+            if (_TrampleEnabled > 0.5)
+            {
+                float4 t = _FifiniTrampleMap.SampleLevel(fifini_linear_clamp_sampler, FifiniGrassAreaUv(root), 0);
+                trample = float3(t.xy, saturate(t.z));
+            }
+            bend = FifiniTrampleCombine(bend, trample.xy, trample.z);
+
+            blade.positionHeight = float4(root, height);
+            blade.shape = float4(_BladeShape.z * (0.75 + 0.5 * r4) * FifiniGrassWidthCompensation(density),
+                                 r5 * 6.2831853, _BladeShape.w * (r3 - 0.3), r2 * 0.5 + r1 * 0.5);
+            blade.bend = float4(bend, trample.z, 0);
+        }
+    }
+
+    uint localSlot = 0;
+    if (keep) InterlockedAdd(gsCount, 1u, localSlot);
+    GroupMemoryBarrierWithGroupSync();
+
+    if (localId.x == 0)
+    {
+        uint baseIndex = 0;
+        if (gsCount > 0) _DrawArgs.InterlockedAdd(4, gsCount, baseIndex);
+        gsBase = baseIndex;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    uint slot = gsBase + localSlot;
+    if (keep && slot < _Capacity) _Blades[slot] = blade;
+}
+
+[numthreads(1, 1, 1)]
+void ClampCount(uint3 id : SV_DispatchThreadID)
+{
+    uint count = _DrawArgs.Load(4);
+    _DrawArgs.Store(4, min(count, _Capacity));
+}
