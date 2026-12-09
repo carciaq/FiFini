@@ -1,0 +1,20 @@
+name: Core tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Check core builds with Unity's API level (netstandard2.1, C# 9)
+        run: dotnet build Core.Compat/Core.Compat.csproj
+      - name: Run simulation core tests
+        run: dotnet test Core.Tests/Core.Tests.csproj --logger "console;verbosity=normal"

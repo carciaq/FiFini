@@ -1,0 +1,137 @@
+# FiFini — Contracts
+
+The shared interfaces, conventions and folder ownership that every workstream codes against.
+Changing anything listed here requires a change on `main` first (see `CLAUDE.md`).
+
+## 1. Conventions
+
+| Topic | Rule |
+|---|---|
+| Units | SI: metres, seconds, kilograms, radians for spin (rad/s), degrees only in user-facing settings |
+| Axes | Y up. Origin = centre of the goal line. +Z into the pitch. +X toward the simulated corner flag |
+| Core ↔ Unity | `System.Numerics.Vector3` components map 1:1 to `UnityEngine.Vector3` (`NumericsBridge`) |
+| Time | Physics steps at **120 Hz** through `SimClock`. Slow motion = `SimSettings.TimeScale`. Never `Time.deltaTime` / `Time.timeScale` inside a simulation |
+| Language | C# 9 everywhere (Unity's compiler). Core has **no UnityEngine reference** |
+| Randomness | Deterministic: noise is hash-based; use seeded `System.Random` if needed |
+| Naming | Namespaces `Fifini.Core.*`, `Fifini.Runtime.*`, `Fifini.EditorTools.*`, shaders `Fifini/<Name>` |
+
+Pitch dimensions are in `Core/SetPieces/PitchGeometry.cs` (IFAB values). Use them, don't hard-code numbers.
+
+## 2. Assemblies
+
+| Assembly | Folder | References | Notes |
+|---|---|---|---|
+| `Fifini.Core` | `Assets/_Project/Core` | — | Pure C#, tested by `Core.Tests` (dotnet) |
+| `Fifini.Runtime` | `Assets/_Project/Runtime` | Core, URP, Cinemachine, Input System, Animation Rigging, Mathematics, Burst, Collections | MonoBehaviours |
+| `Fifini.Editor` | `Assets/_Project/Editor` | Core, Runtime, URP | Editor-only tools, scene build steps |
+| `Fifini.Tests.EditMode` | `Assets/_Project/Tests/EditMode` | Core, Runtime, test runner | Tests that need Unity |
+
+UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in `Assets/_Project/UI`.
+
+## 3. Core API (stable members)
+
+### Time — `Fifini.Core.Time`
+- `ISimulated.Step(float dt, float time)`: called once per fixed step.
+- `IReplayable { string ReplayId; int StateSize; WriteState(Span<float>); ReadState(ReadOnlySpan<float>) }`
+  — state size must stay constant while recording.
+- `SimClock(fixedDt, maxSteps)`: `Register/Unregister`, `Advance(realSeconds) → steps`, `StepOnce()`,
+  `TimeScale`, `Paused`, `Time`, `StepCount`, `Alpha` (render interpolation), event `AfterStep(dt, time)`, `Reset()`.
+
+### Wind — `Fifini.Core.Wind`
+- `IWindField.Sample(Vector3 position, float time) → Vector3` (m/s).
+- `WindSettings`: `Speed`, `DirectionDegrees` (0° = +Z, 90° = +X, direction the wind blows **toward**),
+  `Turbulence` (0..1), `NoiseScale`, `GustAdvection`, `Evolution`, `DirectionJitterDegrees`.
+- `NoiseWindField` = reference implementation. **GPU copy:** `Rendering/Shared/FifiniNoise.hlsl`
+  (`FifiniWind(position, time)`, globals `_FifiniWind*`, `_FifiniSimTime`, uploaded by `WindShaderGlobals`).
+  Any change must be made in both files in the same pull request.
+
+### Physics — `Fifini.Core.Physics`
+- `PhysicsEnvironment`: `Gravity`, `AirDensity`, `DragMultiplier`, `Wind`, `WindAt(p, t)`. One shared
+  instance lives in `SimSettings.Physics`.
+- `ICollisionShape.Intersect(point, radius, out normal, out depth)`, `SurfaceVelocity(point)`, `Friction`.
+  Implementations: `PlaneShape`, `SphereShape` (`Center`, `Radius`, `Velocity`),
+  `CapsuleShape` (`A`, `B`, `Radius`, `VelocityA/B`). Shapes are mutable: move them each frame.
+
+### Cloth — `Fifini.Core.Cloth`
+- `ClothSystem : ISimulated, IReplayable`
+  - Create: `new ClothSystem(id, resX, resY, restPositions, settings, env)` or `ClothSystem.CreateGrid(...)`.
+  - Read: `Positions`, `Normals`, `Triangles`, `Springs` (`A`, `B`, `RestLength`, `Type`), `InverseMass`,
+    `ResolutionX/Y`, `Index(i, j)`, `Strain(spring)`, `TotalKineticEnergy(dt)`.
+  - Control: `Pin(index)`, `IsPinned`, `SetPinTarget(index, pos)` (moving anchors, e.g. shirt follows bones),
+    `Colliders` (list of `ICollisionShape`), `Settings`, `Environment`, `Enabled`, `ResetToRest()`.
+  - Event `Contact(particleIndex, shape, normal, normalSpeed)` → used to transfer the ball's momentum to the net.
+- `ClothSettings` (`Density`, `StructuralStiffness`, `ShearStiffness`, `BendStiffness`, `Damping`, `Iterations`,
+  `DragCoefficient`, `LiftCoefficient`, `ParticleRadius`, `ImpactAbsorption`) and `ClothPresets`
+  (`NylonFlag`, `GoalNet`, `CottonShirt`, `WetShirt`).
+
+### Ball — `Fifini.Core.Ball`
+- `BallParams` (mass, radius, `DragCoefficient`, `MagnusScale`, `SpinDecay`, restitutions, frictions, rolling).
+- `BallState { Position, Velocity, AngularVelocity, Orientation }`, `BallForces { Gravity, Drag, Magnus, Total }`.
+- `BallSimulator : ISimulated, IReplayable`: `State`, `Params`, `Environment`, `Obstacles` (goal frame, pole),
+  `Shape` (sphere synced every step — add it to the net/flag `Colliders`), `Place(pos)`,
+  `Kick(velocity, angularVelocity)`, `ApplyImpulse(impulse)`, `LastForces`, `OnGround`, `GroundHeight`,
+  events `Bounced(point, normal, speed)` and `Kicked(state)`.
+  Static helpers: `StepState(ref state, dt, time, params, env, out forces)` (free flight),
+  `Predict(start, params, env, startTime, duration)`.
+- `IShotSolver.Solve(ShotRequest, BallParams, PhysicsEnvironment) → ShotSolution`
+  (`Velocity`, `AngularVelocity`, `FlightTime`, `MissDistance`, `Converged`, `TrialPaths`).
+  `ShotRequest { Start, Target, Speed, SideSpin, TopSpin, StartTime }`. Magnus force = ω × v
+  (ω along +Y and ball moving toward +Z → curves toward +X).
+  Baseline: `BallisticShotSolver` (vacuum). B2 delivers the real solver behind the same interface.
+
+### Set pieces — `Fifini.Core.SetPieces`
+- `PitchGeometry` constants and helpers (`GoalMouthPoint(u, v)`, `InsidePenaltyArea`, `PenaltySpot`, corners).
+- `SetPieceType`, `CornerSide`, `SequencePhase` (`Setup → Aim → RunUp → Contact → Flight → Result → Replay`),
+  `ShotOutcome`, `SetPieceConfig`.
+
+### Settings — `Fifini.Core.Settings`
+- `SimSettings`: the single source of truth for every tweakable value (`Physics`, `Wind`, `Ball`, cloth
+  presets `Flag`/`Net`/`Shirt`, `TimeScale`, `Paused`, `SetPiece`, `Shading`, `Focus`, `Overlays`, `Quality`,
+  `GrassDensity`). The UI writes it; systems read it every step (no caching of values).
+- Enums: `ShadingMode { Flat, Gouraud, Phong, Pbr }`, `FocusTarget { Full, Flag, Net, Player, Ball, Grass }`,
+  `DebugOverlay` flags, `QualityLevel`.
+
+## 4. Runtime API (stable members)
+
+- `SimulationHost` (one per scene, execution order −1000): `Instance` / `Find()`, `Settings`, `Clock`,
+  `Register(ISimulated, IReplayable = null)`, `Unregister(...)`, `Replayables`, event `Advanced(steps)`.
+  Components register in `OnEnable`, unregister in `OnDisable`.
+- `NumericsBridge`: `ToUnity()`, `ToNumerics()`, `CopyToUnity(src, dst)`.
+- `WindShaderGlobals.Push(settings, simTime)`: called by the host every frame.
+- `DebugLines`: `Line`, `Arrow`, `Polyline`, `Circle` — immediate-mode overlay lines for any camera.
+
+## 5. Scene generation
+
+- `ISceneBuildStep { int Order; string Name; void Build(SceneBuildContext) }`, discovered automatically.
+- Each workstream adds its own steps in its own folder, inside its reserved `Order` range:
+  0–99 core · 100–199 B4 · 200–299 B1 · 300–399 B2 · 400–499 B3 · 500–599 B5 · 600–699 B6 ·
+  700–799 C1 · 800–899 C2 · 900–999 C3.
+- `SceneBuildContext`: root transforms (`Simulation`, `Environment`, `Lighting`, `Pitch`, `Goal`, `Props`,
+  `Characters`, `Cameras`, `UI`) and a registry (`Register/Get` with keys from `SceneKeys`).
+
+## 6. Shading contract (B5 ↔ everyone)
+
+- Every visible object uses either URP Lit (PBR mode) or a `Fifini/*` shader that supports the global
+  keyword set `FIFINI_SHADING_FLAT`, `FIFINI_SHADING_GOURAUD`, `FIFINI_SHADING_PHONG` (none = PBR).
+- B5 provides `Fifini/Shaded` (generic lit with the 4 modes) and the runtime switch that sets the global
+  keyword from `SimSettings.Shading`. Other workstreams use `Fifini/Shaded` for their materials, or include
+  B5's HLSL lighting functions in their own shaders (grass, net).
+
+## 7. Ownership
+
+| Workstream | Folders it owns (create inside them freely) |
+|---|---|
+| A (foundation, integration) | `Core/Math`, `Core/Time` (except replay), `Core/Physics`, `Core/Settings`, `Runtime/Shared`, `Editor/Shared`, `Rendering/Shared`, `Core.Tests/` (shared files), docs, CI |
+| B1 Cloth | `Core/Cloth`, `Runtime/Cloth`, `Editor/Cloth`, `Rendering/Cloth` |
+| B2 Ball | `Core/Ball`, `Runtime/Ball`, `Editor/Ball`, `Rendering/Ball` |
+| B3 Wind + Grass | `Core/Wind`, `Rendering/Shared/FifiniNoise.hlsl` (with Core/Wind), `Runtime/Grass`, `Editor/Grass`, `Rendering/Grass` |
+| B4 Scene | `Runtime/Scene`, `Editor/Scene`, `Rendering/Pitch`, `Rendering/Environment`, `Rendering/Settings` |
+| B5 Shading | `Runtime/Shading`, `Editor/Shading`, `Rendering/Shading` |
+| B6 UI + Replay | `Core/Time/Replay*`, `Runtime/UI`, `Runtime/Replay`, `Editor/UI`, `Assets/_Project/UI` |
+| C1 Player | `Runtime/Player`, `Editor/Player`, `Rendering/Player`, `Art/Player` |
+| C2 Set pieces | `Core/SetPieces` (logic files; geometry/types are A's), `Runtime/SetPieces`, `Editor/SetPieces` |
+| C3 Focus | `Runtime/Focus`, `Editor/Focus`, `Rendering/Focus` |
+
+Tests: each workstream adds its own test files in `Core.Tests/` named `<Workstream>*Tests.cs`
+(e.g. `ClothSolverTests.cs`) and Unity tests in `Tests/EditMode/<Workstream>/`. The existing
+`ClothTests.cs` belongs to B1, `BallTests.cs` to B2, `WindTests.cs` to B3, `ClockTests.cs` to A.
