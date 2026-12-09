@@ -1,0 +1,241 @@
+using System;
+using Fifini.Core.Time;
+using UnityEngine;
+
+namespace Fifini.Runtime.Player
+{
+    /// <summary>
+    /// Drives a humanoid character from the simulation clock. Every fixed step (120 Hz) the Animator is updated by
+    /// the step's dt (the Animator component itself is disabled, so Unity's frame time never moves it), root motion
+    /// is handed to whoever controls the character (<see cref="RootMotionOverride"/>: the kick sequence follows its
+    /// run-up path, the goalkeeper scales its dive) or applied as is, then the foot IK runs. Slow motion and pause
+    /// therefore affect the player exactly like the ball and the cloth, and the shirt sees the bones of the same step.
+    ///
+    /// The animation event <c>OnFootContact</c> (added to the kick clips by the editor tools) is forwarded as
+    /// <see cref="FootContact"/>.
+    ///
+    /// If <see cref="DriveFromSimClock"/> is off (fallback), the Animator runs normally with
+    /// <c>speed = SimSettings.TimeScale</c> (0 when paused) and IK runs in LateUpdate.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(Animator))]
+    public sealed class PlayerCharacter : MonoBehaviour, ISimulated, IReplayable
+    {
+        [Tooltip("Update the Animator from the simulation clock (recommended). Off: Unity updates it, scaled by TimeScale.")]
+        [SerializeField] bool driveFromSimClock = true;
+
+        [Tooltip("Unique id for the replay recorder.")]
+        [SerializeField] string replayId = "player";
+
+        [SerializeField] PlayerFootIk footIk;
+
+        /// <summary>Handles root motion; return true when handled (otherwise it is applied to the transform).</summary>
+        public delegate bool RootMotionHandler(Vector3 deltaPosition, Quaternion deltaRotation, float dt);
+
+        public Animator Animator { get; private set; }
+        public PlayerFootIk FootIk => footIk;
+        public bool DriveFromSimClock => driveFromSimClock;
+        public string ReplayId => replayId;
+
+        /// <summary>Controller that consumes root motion (kick sequence, goalkeeper). Null = apply it.</summary>
+        public RootMotionHandler RootMotionOverride;
+
+        /// <summary>Raised by the foot-contact animation event of the kick clips.</summary>
+        public event Action FootContact;
+
+        /// <summary>Raised after every animation update (dt in animation seconds), before the foot IK.</summary>
+        public event Action<float> Animated;
+
+        /// <summary>Raised after the foot IK of every update (bones are final for this step).</summary>
+        public event Action AfterIk;
+
+        /// <summary>Simulation time up to which the character has been animated.</summary>
+        public float AnimationTime => _animTime;
+
+        /// <summary>Current simulation time (0 without a host).</summary>
+        public float SimTime => _host != null && _host.Clock != null ? _host.Clock.Time : _animTime;
+
+        /// <summary>The shared settings (null without a host).</summary>
+        public Fifini.Core.Settings.SimSettings Settings => _host != null ? _host.Settings : null;
+
+        SimulationHost _host;
+        bool _registered;
+        float _animTime = float.NaN;
+        float _stepDt;
+        bool _rootHandledThisUpdate;
+        bool _started;
+
+        void Awake()
+        {
+            Animator = GetComponent<Animator>();
+            Animator.applyRootMotion = true;
+            Animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            if (footIk == null) footIk = GetComponent<PlayerFootIk>();
+        }
+
+        void OnEnable() => TryRegister();
+
+        void Start()
+        {
+            _started = true;
+            // The Animator initialises while enabled; afterwards it is only moved by Animator.Update from the steps.
+            if (driveFromSimClock) Animator.enabled = false;
+            TryRegister();
+        }
+
+        void OnDisable()
+        {
+            if (_registered && _host != null) _host.Unregister(this, this);
+            _registered = false;
+        }
+
+        void TryRegister()
+        {
+            if (_registered || !_started) return;
+            _host = SimulationHost.Find();
+            if (_host == null || _host.Clock == null) return;
+            _host.Register(this, this);
+            _registered = true;
+            _animTime = _host.Clock.Time;
+        }
+
+        void Update()
+        {
+            if (!_registered) TryRegister();
+            if (driveFromSimClock) return;
+            Animator.enabled = true;
+            var s = Settings;
+            Animator.speed = s == null ? 1f : (s.Paused ? 0f : Mathf.Max(0f, s.TimeScale));
+        }
+
+        void LateUpdate()
+        {
+            if (driveFromSimClock) return;
+            AfterAnimation(Time.deltaTime * Animator.speed);
+        }
+
+        /// <summary>ISimulated: animate up to the end of this step (no-op if someone already did, e.g. the shirt).</summary>
+        public void Step(float dt, float time) => AdvanceTo(time + dt);
+
+        /// <summary>
+        /// Animates the character up to simulation time <paramref name="time"/>. Several systems call this in the same
+        /// step (the character itself, its shirt); only the first call animates.
+        /// </summary>
+        public void AdvanceTo(float time)
+        {
+            if (!driveFromSimClock || !isActiveAndEnabled) return;
+            if (float.IsNaN(_animTime)) _animTime = time;
+            float dt = time - _animTime;
+            if (dt <= 1e-6f) return;
+            _animTime = time;
+            _stepDt = dt;
+            _rootHandledThisUpdate = false;
+            Animator.Update(dt);
+            if (!_rootHandledThisUpdate) HandleRootMotion(Animator.deltaPosition, Animator.deltaRotation, dt);
+            AfterAnimation(dt);
+        }
+
+        void OnAnimatorMove()
+        {
+            if (Animator == null) return;
+            float dt = driveFromSimClock ? _stepDt : Time.deltaTime * Animator.speed;
+            HandleRootMotion(Animator.deltaPosition, Animator.deltaRotation, dt);
+            _rootHandledThisUpdate = true;
+        }
+
+        void HandleRootMotion(Vector3 deltaPosition, Quaternion deltaRotation, float dt)
+        {
+            if (dt <= 0f) return;
+            if (RootMotionOverride != null && RootMotionOverride(deltaPosition, deltaRotation, dt)) return;
+            deltaPosition.y = 0f;
+            transform.position += deltaPosition;
+            transform.rotation = YawOnly(deltaRotation) * transform.rotation;
+        }
+
+        void AfterAnimation(float dt)
+        {
+            Animated?.Invoke(dt);
+            if (footIk != null && footIk.isActiveAndEnabled) footIk.Apply();
+            AfterIk?.Invoke();
+        }
+
+        /// <summary>Scene-build setup.</summary>
+        public void Configure(PlayerFootIk ik, string id)
+        {
+            footIk = ik;
+            if (!string.IsNullOrEmpty(id)) replayId = id;
+        }
+
+        /// <summary>Called by the animation event placed on the kick clips.</summary>
+        public void OnFootContact() => FootContact?.Invoke();
+
+        /// <summary>Jumps to a state immediately (no blending) and shows the pose right away.</summary>
+        public void Play(string state, float normalizedTime = 0f)
+        {
+            if (!Application.isPlaying) return;
+            if (Animator == null) Animator = GetComponent<Animator>();
+            if (Animator.runtimeAnimatorController == null) return;
+            Animator.speed = 1f;
+            Animator.Play(state, 0, normalizedTime);
+            _stepDt = 0f; // no root motion from the jump
+            if (driveFromSimClock) Animator.Update(0f);
+        }
+
+        /// <summary>Places the character on the ground at <paramref name="position"/>, facing <paramref name="rotation"/>.</summary>
+        public void Teleport(Vector3 position, Quaternion rotation)
+        {
+            position.y = 0f;
+            transform.SetPositionAndRotation(position, YawOnly(rotation));
+        }
+
+        public void SetFloat(int id, float value) { if (Animator.runtimeAnimatorController != null) Animator.SetFloat(id, value); }
+        public void SetBool(int id, bool value) { if (Animator.runtimeAnimatorController != null) Animator.SetBool(id, value); }
+        public void SetInteger(int id, int value) { if (Animator.runtimeAnimatorController != null) Animator.SetInteger(id, value); }
+        public void SetTrigger(int id) { if (Animator.runtimeAnimatorController != null) Animator.SetTrigger(id); }
+        public void ResetTrigger(int id) { if (Animator.runtimeAnimatorController != null) Animator.ResetTrigger(id); }
+
+        public static Quaternion YawOnly(Quaternion q)
+        {
+            Vector3 f = q * Vector3.forward;
+            f.y = 0f;
+            return f.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(f.normalized, Vector3.up) : Quaternion.identity;
+        }
+
+        // ---------- replay: root pose + animator state (index into PlayerAnimatorIds.States) + normalized time ----------
+
+        public int StateSize => 7;
+
+        public void WriteState(Span<float> dst)
+        {
+            Vector3 p = transform.position;
+            Vector3 f = transform.forward;
+            dst[0] = p.x; dst[1] = p.y; dst[2] = p.z;
+            dst[3] = f.x; dst[4] = f.z;
+            int index = -1;
+            float t = 0f;
+            if (Animator != null && Animator.runtimeAnimatorController != null)
+            {
+                var info = Animator.IsInTransition(0) ? Animator.GetNextAnimatorStateInfo(0) : Animator.GetCurrentAnimatorStateInfo(0);
+                for (int i = 0; i < PlayerAnimatorIds.States.Length; i++)
+                    if (info.IsName(PlayerAnimatorIds.States[i])) { index = i; break; }
+                t = info.normalizedTime;
+            }
+            dst[5] = index;
+            dst[6] = t;
+        }
+
+        public void ReadState(ReadOnlySpan<float> src)
+        {
+            var f = new Vector3(src[3], 0f, src[4]);
+            transform.SetPositionAndRotation(new Vector3(src[0], src[1], src[2]),
+                                             f.sqrMagnitude > 1e-8f ? Quaternion.LookRotation(f.normalized) : transform.rotation);
+            int index = Mathf.RoundToInt(src[5]);
+            if (index < 0 || index >= PlayerAnimatorIds.States.Length || Animator == null) return;
+            if (Animator.runtimeAnimatorController == null) return;
+            Animator.Play(PlayerAnimatorIds.States[index], 0, Mathf.Max(0f, src[6]));
+            _stepDt = 0f;
+            Animator.Update(0f);
+            if (footIk != null) footIk.ClearGoals();
+        }
+    }
+}
