@@ -3,6 +3,7 @@ using Fifini.Core.Grass;
 using Fifini.Core.Settings;
 using UnityEngine;
 using UnityEngine.Rendering;
+using QualityLevel = Fifini.Core.Settings.QualityLevel;
 
 namespace Fifini.Runtime.Grass
 {

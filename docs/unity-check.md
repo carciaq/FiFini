@@ -1,127 +1,144 @@
-# Unity batch-mode check — branch `claude/magical-hypatia-ayl7d3`
+# Unity batch-mode check — `main` @ `847c5cd` (Stage B: B1–B6 merged)
 
-- Date: 2026-12-08
-- Commit: `5596c17` (branch already up to date with origin; nothing pulled)
+- Date: 2026-12-09
 - Editor: Unity 6000.0.85f2, Linux, `-batchmode -nographics`
-- Runs (one editor process each, all exited with code 0):
+- Same procedure as the Stage A check (that report is in git history at `b5e21ac`):
   1. Import + `Fifini.EditorTools.ProjectSetup.Configure` (`-executeMethod … -quit`)
   2. `Fifini.EditorTools.SceneBuilder.Build` (`-executeMethod … -quit`)
   3. EditMode tests (`-runTests -testPlatform EditMode`)
+- Plus the CLAUDE.md pre-push checks: `dotnet build Core.Compat` and `dotnet test Core.Tests`.
 
 ## Summary
 
 | Check | Result |
 |---|---|
-| C# compile errors (any assembly) | **0** |
-| C# compile warnings (`warning CS…`) | **0** |
-| `ProjectSetup.Configure` | OK. Created URP asset, linear colour space |
-| `SceneBuilder.Build` | OK. 1 step, scene saved |
-| EditMode tests | **2/2 passed**, 0 failed, 0 skipped |
-| Runtime errors / exceptions from FiFini code | none |
+| `dotnet build Core.Compat/Core.Compat.csproj` | 0 errors, 0 warnings |
+| `dotnet test Core.Tests/Core.Tests.csproj` | **122/122 passed** ¹ |
+| Unity C# compile, `main` as committed | ❌ **4 errors** (`Fifini.Runtime`), 0 warnings |
+| Configure / Build Scene / EditMode tests, as committed | ❌ not run. All three exited with code 1: "Scripts have compiler errors." |
+| Same three runs with the 4 errors patched locally (not committed) | Configure ok, **13/13 scene steps ok**, tests **14 passed, 1 failed, 2 skipped** |
 
-All four project assemblies built: `Fifini.Core.dll`, `Fifini.Runtime.dll`, `Fifini.Editor.dll`,
-`Fifini.Tests.EditMode.dll` (import log lines 989, 1941, 1957, 1973). No `error CS` or `warning CS` line
-appears in any of the three logs.
+¹ This machine only has the .NET 10 runtime and `Core.Tests` targets net8.0, so the run used
+`DOTNET_ROLL_FORWARD=Major`. Without it, `dotnet test` aborts with "You must install or update .NET".
 
-## 1. Import + ProjectSetup.Configure
+## 1. Compile errors on `main` (blocking)
 
-FiFini output:
-```
-9417: [FiFini] Project configured: URP asset Assets/_Project/Rendering/Settings/FifiniURP.asset, linear color space.
-      Fifini.EditorTools.ProjectSetup:Configure () (at Assets/_Project/Editor/Shared/ProjectSetup.cs:61)
-9444: Exiting batchmode successfully now!
-```
-The "Default PostProcessData not found" warning in `CreatePipelineAsset` did **not** fire, so the
-PostProcessData path is valid in URP 17.0.4.
-
-Warnings (none from FiFini code):
-```
-7943: URP Global Settings Asset has been created for you. If you want to modify it, go to Project Settings > Graphics > URP Global Settings Asset
-      UnityEngine.Debug:LogWarning (object)
-      UnityEngine.Rendering.Universal.UniversalRenderPipelineGlobalSettings:Ensure (bool) (at ./Library/PackageCache/com.unity.render-pipelines.universal@7986170d65f3/Runtime/UniversalRenderPipelineGlobalSettings.cs:244)
-306:  [Package Manager] com.unity.purchasing@4.15.1 is deprecated: Unity IAP 4 is unsupported as of June 8, 2026. IAP 5 is the supported version going forward.
-81:   [Licensing::Client] Error: HandshakeResponse reported an error:
-84:   [Licensing::Module] Error: Failed to handshake to channel: "LicenseClient-cristian"
-123:  [Licensing::Module] Error: Access token is unavailable; failed to update
-```
-The licensing errors happen at startup and recover on their own ("Successfully resolved entitlement details"). They are about the local
-environment, not the project. The URP global settings warning is expected on the first URP import.
-
-### ⚠ Packages/manifest.json was rewritten by Unity
-
-The repo has no `ProjectSettings/` folder, so Unity treated the first open as a **new project** and merged its
-default template packages into `Packages/manifest.json`. Pinned versions also changed:
-
-| Package | Committed | After import |
-|---|---|---|
-| com.unity.inputsystem | 1.11.2 | **1.20.0** |
-| com.unity.test-framework | 1.4.5 | **1.6.0** |
-| com.unity.animation.rigging | 1.3.0 | **1.4.1** |
-| com.unity.burst | 1.8.19 | **1.8.30** |
-| com.unity.collections | 2.5.1 | **2.7.1** |
-| render-pipelines.universal, cinemachine, mathematics, ugui | unchanged | unchanged |
-
-New entries added: 2d.sprite, 2d.tilemap, ai.navigation, analytics, collab-proxy, ide.rider,
-ide.visualstudio, multiplayer.center, **purchasing (deprecated, see warning above)**, timeline,
-toolchain.linux-x86_64, xr.legacyinputhelpers, plus about 20 extra built-in modules. `Assets/Resources/BillingMode.json`
-(from purchasing) also appeared.
-
-Recommendation (main branch / integration): either commit the `ProjectSettings/` and
-`Packages/packages-lock.json` that Unity generated, or restore the committed manifest and commit
-`ProjectSettings/`, so every machine resolves the same packages. Drop `com.unity.purchasing`,
-`com.unity.analytics` and `com.unity.collab-proxy`, which the project doesn't need. Nothing here broke the compile.
-
-## 2. SceneBuilder.Build
+All 4 have the same cause: a FiFini enum in `Fifini.Core.Settings` shares its name with a Unity type, and
+each file imports both namespaces. `Core.Compat` can't catch this, because it compiles Core only, without UnityEngine.
 
 ```
-403: [FiFini] Scene step 000 Core (host, sun, camera, placeholder ground): ok
-     Fifini.EditorTools.SceneBuilder:Build () (at Assets/_Project/Editor/Shared/SceneBuilder.cs:53)
-453: [FiFini] Scene built with 1 steps → Assets/_Project/Scenes/Main.unity
-     Fifini.EditorTools.SceneBuilder:Build () (at Assets/_Project/Editor/Shared/SceneBuilder.cs:65)
-465: Curl error 42: Callback aborted
-484: Exiting batchmode successfully now!
+Assets/_Project/Runtime/Grass/GrassSystem.cs(150,89): error CS0104: 'QualityLevel' is an ambiguous reference between 'Fifini.Core.Settings.QualityLevel' and 'UnityEngine.QualityLevel'
+Assets/_Project/Runtime/Shading/WireframeOverlay.cs(76,83): error CS0104: 'DebugOverlay' is an ambiguous reference between 'UnityEngine.Rendering.DebugOverlay' and 'Fifini.Core.Settings.DebugOverlay'
+Assets/_Project/Runtime/Shading/WireframeOverlay.cs(137,82): error CS0104: 'DebugOverlay' is an ambiguous reference between 'UnityEngine.Rendering.DebugOverlay' and 'Fifini.Core.Settings.DebugOverlay'
+Assets/_Project/Runtime/UI/FifiniUIController.cs(284,79): error CS0104: 'QualityLevel' is an ambiguous reference between 'Fifini.Core.Settings.QualityLevel' and 'UnityEngine.QualityLevel'
+Scripts have compiler errors.
 ```
-`Main.unity` (23 KB) was written and added to Build Settings. `Curl error 42` is an editor web request
-cut off during shutdown. It's harmless and doesn't come from the project.
+(import log lines 774–777, 829. The same 4 errors appear in the scene-build and test logs.)
 
-Note: `SceneBuilder.Build` only logs failed steps and doesn't throw, so a failing step would still exit
-batch mode with code 0. For CI, consider calling `EditorApplication.Exit(1)` when `failed.Count > 0` in batch mode.
+| File | Introduced by | Owner | Suggested fix |
+|---|---|---|---|
+| `Runtime/Grass/GrassSystem.cs:150` | `f2817f4` (B3) | B3 | `using QualityLevel = Fifini.Core.Settings.QualityLevel;` |
+| `Runtime/Shading/WireframeOverlay.cs:76, 137` | `2b71faf` (B5) | B5 | `using DebugOverlay = Fifini.Core.Settings.DebugOverlay;` |
+| `Runtime/UI/FifiniUIController.cs:284` | `53028a4` (B6) | B6 | `using QualityLevel = Fifini.Core.Settings.QualityLevel;` |
 
-## 3. EditMode tests
+Each branch compiled when built alone. The clash appears only once B3, B5 and B6 are combined with the
+`Settings` enums and the Unity namespaces those files import. Because `Fifini.Editor` and
+`Fifini.Tests.EditMode` reference `Fifini.Runtime`, these errors also stop the editor tools and every Unity test.
+
+**Process gap:** neither pre-push check compiles `Runtime`/`Editor` against Unity. A Unity batch-mode compile
+in CI, or a dotnet project that references the Unity assemblies, would catch this class of error.
+
+## 2. Results with the 4 errors patched locally
+
+To find problems hidden behind the compile errors, I added the three `using` aliases above locally, re-ran
+all three passes, then reverted the change. Nothing was committed.
+
+No further compile errors or warnings. No `Debug.LogWarning` / `LogError` / exceptions in any log.
+
+### Configure
+```
+508: [FiFini] Project configured: URP asset Assets/_Project/Rendering/Settings/FifiniURP.asset, linear color space.
+```
+
+### Build Scene: 13/13 steps ok (exit 0)
+```
+357: [FiFini] Scene step 000 Core (host, sun, camera, placeholder ground): ok
+368: [FiFini] Added SSAO renderer feature to Assets/_Project/Rendering/Settings/FifiniURP_Renderer.asset
+394: [FiFini] Scene step 100 B4 Render settings (URP, SSAO, volume, sky): ok
+417: [FiFini] Scene step 110 B4 Pitch (ground mesh, markings, stripes): ok
+444: [FiFini] Scene step 120 B4 Goal frame, net supports, corner poles: ok
+483: [FiFini] Scene step 130 B4 Stadium (stands, ad boards, floodlight towers): ok
+494: [FiFini] Scene step 140 B4 Lighting (sun/floodlights, probe, presets): ok
+505: [FiFini] Scene step 150 B4 Cameras (Cinemachine rig): ok
+533: [FiFini] Scene step 210 Cloth: corner flag: ok
+552: [FiFini] Scene step 220 Cloth: goal net: ok
+579: [FiFini] Scene step 300 Ball (simulator, goal-frame obstacles, test kick): ok
+590: [FiFini] Scene step 400 Grass (GPU blades, shells, trample map): ok
+601: [FiFini] Scene step 500 B5 Shading (mode switch, wireframe overlay): ok
+636: [FiFini] Scene step 600 B6 UI (panel, timeline, HUD) and replay recorder: ok
+651: [FiFini] Scene built with 13 steps → Assets/_Project/Scenes/Main.unity
+```
+
+### EditMode tests: 17 total, 14 passed, 1 failed, 2 skipped (exit 2)
 
 ```
-622: Test run completed. Exiting with code 0 (Ok). Run completed.
-<test-run testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0">
+547: Test run completed. Exiting with code 2 (Failed). One or more tests failed.
 ```
 
-| Test | Result | Duration |
-|---|---|---|
-| Fifini.Tests.BridgeTests.CoreCompilesInsideUnity | Passed | 0.016 s |
-| Fifini.Tests.BridgeTests.VectorsRoundTripWithoutAxisFlips | Passed | 0.006 s |
+**Failed: `Fifini.Tests.Shading.ShadingTests.ShadedCopyOfALitMaterialKeepsItsValues`** (B5)
+```
+Expected: RGBA(0.200, 0.400, 0.600, 1.000)
+  But was:  RGBA(0.200, 0.400, 0.600, 1.000)
+at Fifini.Tests.Shading.ShadingTests.ShadedCopyOfALitMaterialKeepsItsValues () in Assets/_Project/Tests/EditMode/Shading/ShadingTests.cs:63
+```
+Line 63 compares `Color` structs exactly with `Assert.AreEqual(new Color(0.2f, 0.4f, 0.6f, 1f), copy.GetColor("_BaseColor"))`.
+The values match to 3 decimals, so the difference is below 0.0005 per channel. That points to float rounding
+when the property is copied, not a wrong colour. Fix: compare r/g/b/a separately with a tolerance (e.g. `1e-4f`), like
+the float asserts on the next lines. The output can't fully rule out a small color-space conversion in
+`FifiniShadedMaterials.CreateShadedCopy`, so check the size of the difference when fixing it.
 
-Only the Unity bridge tests run here. The Core simulation tests (`Core.Tests/`: Ball, Clock, Cloth, Wind) are
-a separate dotnet project and are not part of the Unity test run.
+**Skipped (expected in this environment): `Fifini.Tests.Grass.WindGpuParityTests`** (B3)
+```
+GpuWindMatchesCpuReference      — No compute-capable graphics device (run the editor with a GPU, not -nographics).
+TrampleComputeMatchesCoreModel  — No compute-capable graphics device (run the editor with a GPU, not -nographics).
+```
+Re-run these from the Test Runner in the editor, or in batch mode without `-nographics`.
 
-## Files the runs generated (not committed, nothing pushed)
+| Test | Result |
+|---|---|
+| B4.StadiumLayoutTests.BoardsAndStandsStayOutsideThePitch | Passed |
+| B4.StadiumLayoutTests.CornerPositionsIncludeTheSimulatedCorner | Passed |
+| B4.StadiumLayoutTests.GroundCoversWholePitchWithRunOff | Passed |
+| BridgeTests.CoreCompilesInsideUnity | Passed |
+| BridgeTests.VectorsRoundTripWithoutAxisFlips | Passed |
+| Cloth.ClothComponentTests.CornerFlagIsPinnedAlongThePoleAtTheTransform | Passed |
+| Cloth.ClothComponentTests.GoalNetBuildsADoubleSidedMeshInEditMode | Passed |
+| Grass.WindGpuParityTests.GpuWindMatchesCpuReference | Skipped (no GPU) |
+| Grass.WindGpuParityTests.TrampleComputeMatchesCoreModel | Skipped (no GPU) |
+| Shading.ShadingTests.ApplyEnablesExactlyOneGlobalKeyword (Flat, Gouraud, Phong) | Passed ×3 |
+| Shading.ShadingTests.BarycentricMeshGivesEveryTriangleItsOwnCorners | Passed |
+| Shading.ShadingTests.PbrDisablesEveryKeyword | Passed |
+| Shading.ShadingTests.ShadedCopyOfALitMaterialKeepsItsValues | **Failed** |
+| Shading.ShadingTests.ShadersCompileAndAreSupported | Passed |
+| Shading.ShadingTests.SwitcherFollowsItsEditModePreview | Passed |
 
-`Packages/manifest.json` (modified), `Packages/packages-lock.json`, `ProjectSettings/`,
-`Assets/_Project/Rendering/Settings/` (FifiniURP + renderer), `Assets/_Project/Scenes/Main.unity`,
-`Assets/UniversalRenderPipelineGlobalSettings.asset`, `Assets/DefaultVolumeProfile.asset`,
-`Assets/Resources/BillingMode.json`, `fifini.slnx`, and the Unity-generated `.meta` files.
+B2 (Ball) has no Unity EditMode tests. Its coverage is in `Core.Tests`.
 
-## Follow-up (same day): decisions applied and re-checked
+## Files the runs left in the working tree (not committed)
 
-1. **Packages:** restored the committed `Packages/manifest.json` (pinned versions kept). Unity re-sorted it
-   alphabetically and added `com.unity.toolchain.linux-x86_64`, which it adds automatically on Linux.
-   Committed `ProjectSettings/` and the regenerated `Packages/packages-lock.json`, so Unity no longer treats
-   the first open as a new project. Resolution went from 70 packages to 35, and the purchasing deprecation
-   warning is gone. Removed `Assets/Resources/BillingMode.json`.
-2. **Main.unity is git-ignored** (with its `.meta`). Each machine regenerates it with FiFini ▸ Build Scene.
-   `*.slnx` is ignored too.
-3. **SceneBuilder.Build** now calls `EditorApplication.Exit(1)` when any step fails in batch mode (the scene
-   is still saved first, for inspection).
+Unity-generated `.meta` files for all new B1–B6 files, the materials and textures created by the scene steps
+(`Rendering/{Ball,Cloth,Environment,Pitch}/…`, `Rendering/Settings/FifiniVolumeProfile.asset`,
+`UI/FifiniPanelSettings.asset`), changes to `FifiniURP.asset` / `FifiniURP_Renderer.asset` (SSAO feature
+added by the B4 render-settings step), and the git-ignored `Main.unity`. These came from the run with the
+compile errors patched.
 
-Re-run with Unity 6000.0.85f2: Configure exit 0, Build exit 0 (1 step ok), EditMode tests exit 0 (2/2 passed),
-0 compile errors and 0 compile warnings.
-`dotnet build Core.Compat` 0 errors. `dotnet test Core.Tests` 22/22 passed (this machine only has the
-.NET 10 runtime, so the run needed `DOTNET_ROLL_FORWARD=Major`, since the project targets net8.0).
+## Follow-up: fixes on `ws/a-stage-b-unity-fixes`
+
+- The 4 CS0104 errors are fixed with `using` aliases in `GrassSystem.cs`, `WireframeOverlay.cs` and `FifiniUIController.cs`.
+- `ShadedCopyOfALitMaterialKeepsItsValues` now compares `_BaseColor` per channel with a `1e-4` tolerance.
+  `CreateShadedCopy` copies properties with `CopyPropertiesFromMaterial`. In a linear-colour-space project Unity
+  stores colours converted to linear and converts them back on `GetColor`, so the exact `Color` comparison failed on rounding.
+
+Re-run on the branch (Unity 6000.0.85f2, `-batchmode -nographics`): Configure exit 0, Build exit 0 (13/13 steps),
+EditMode tests exit 0: **15 passed, 0 failed, 2 skipped** (GPU parity tests, no graphics device). 0 compile errors and
+0 compile warnings. `dotnet build Core.Compat` 0 errors, 0 warnings. `dotnet test Core.Tests` 122/122.
