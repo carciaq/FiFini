@@ -143,6 +143,10 @@ namespace Fifini.Core.Tests
         [InlineData(3.2f, 1.8f)]   // top corner
         [InlineData(0f, 2.2f)]     // just under the bar
         [InlineData(-3.4f, 0.2f)]  // bottom corner
+        // Regression: these went through the net when a triangle's side of the ball was judged again every step and
+        // flipped while the ball sat deep in the pocket (fixed by remembering the side while in contact).
+        [InlineData(0f, 1.21f)]
+        [InlineData(0.05f, 1.25f)]
         public void NetStopsA25MetrePerSecondShotWithinTheNetDepth(float x, float y)
         {
             var (minZ, pos, vel, maxImpulse) = ShootIntoNet(new Vector3(x, y, 1.0f), new Vector3(0f, 0f, -25f));
