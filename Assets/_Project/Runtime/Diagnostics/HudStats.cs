@@ -5,9 +5,9 @@ using Fifini.Core.Cloth;
 using Fifini.Core.Time;
 using UnityEngine;
 
-namespace Fifini.Runtime.UI
+namespace Fifini.Runtime.Diagnostics
 {
-    /// <summary>Counters shown by the HUD. Systems add to them in <see cref="IHudStatsSource.CollectHudStats"/>.</summary>
+    /// <summary>Counters shown by the perf HUD (<see cref="PerfHudSource"/>, F9). Systems add to them in <see cref="IHudStatsSource.CollectHudStats"/>.</summary>
     public sealed class HudStats
     {
         public int Particles;
@@ -26,7 +26,7 @@ namespace Fifini.Runtime.UI
     }
 
     /// <summary>
-    /// Implement on any MonoBehaviour to feed the HUD (e.g. the grass system's blade count). B6 defines it so it doesn't
+    /// Implement on any MonoBehaviour to feed the perf HUD (e.g. the grass system's blade count). Defined here so it doesn't
     /// depend on other workstreams' types.
     /// </summary>
     public interface IHudStatsSource

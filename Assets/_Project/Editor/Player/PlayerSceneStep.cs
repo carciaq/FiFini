@@ -18,8 +18,7 @@ namespace Fifini.EditorTools
     /// <see cref="KickSequence"/> (C2's <c>ISetPieceKicker</c>) or <see cref="GoalkeeperController"/> (<c>ISetPieceKeeper</c>).
     /// A <see cref="PlayerWall"/> of six defender copies is C2's wall visual. Registering the Kicker / Goalkeeper keys
     /// before C2's step (800) makes it skip its mannequins; at runtime the director picks these actors (priority 10)
-    /// and hides the placeholder wall. <see cref="PlayerTestInput"/> (F5–F8) is added disabled, for testing without
-    /// the director.
+    /// and hides the placeholder wall.
     /// </summary>
     public sealed class PlayerSceneStep : ISceneBuildStep
     {
@@ -75,15 +74,7 @@ namespace Fifini.EditorTools
             }
             wallRoot.AddComponent<PlayerWall>().Configure(members);
 
-            if (ball != null)
-            {
-                // Test keys for playing without the set-piece director; disabled by default (the director drives the players).
-                var input = ctx.Create("Player test input (enable for F5 penalty, F6 free kick, F7 pass, F8 shirt)", ctx.Characters);
-                var test = input.AddComponent<PlayerTestInput>();
-                test.Configure(sequence, gk, ball);
-                test.enabled = false;
-            }
-            else
+            if (ball == null)
             {
                 Debug.LogWarning("[FiFini] No ball registered (SceneKeys.Ball); the kicker has nothing to kick.");
             }

@@ -5,10 +5,10 @@ using UnityEngine;
 namespace Fifini.EditorTools.Stadium
 {
     /// <summary>
-    /// B4 · 150: Cinemachine 3 camera rig. Adds a CinemachineBrain to the main camera and four CinemachineCameras:
+    /// B4 · 150: Cinemachine 3 camera rig. Adds a CinemachineBrain to the main camera and three CinemachineCameras:
     /// 1 Broadcast (gantry in the main stand, pans and zooms softly after the ball), 2 Pitch-side (low, on the +X
-    /// touchline), 3 Free orbit (mouse), 4 Behind goal (elevated, for penalties / free kicks). A
-    /// <see cref="CameraRig"/> switches them (keys 1–4, C cycles); a <see cref="CameraFocusPoint"/> gives the
+    /// touchline), 3 Behind goal (elevated, for penalties / free kicks). A <see cref="CameraRig"/> switches them
+    /// (the set-piece director picks one per phase); a <see cref="CameraFocusPoint"/> gives the
     /// tracking cameras a smoothed target that follows the GameObject named "Ball" when one exists.
     /// </summary>
     public sealed class CameraRigBuildStep : ISceneBuildStep
@@ -55,24 +55,11 @@ namespace Fifini.EditorTools.Stadium
             AddComposer(side, new Vector2(0.9f, 0.6f));
             rig.Add("Pitch-side", side);
 
-            // 3 · Free orbit: transform driven by FreeOrbitCamera (no Cinemachine body/aim components).
-            var orbit = CreateCamera(rigGo.transform, "CM Free Orbit", new Vector3(14f, 10f, 34f), null, 45f);
-            var orbitCtl = orbit.gameObject.AddComponent<FreeOrbitCamera>();
-            orbitCtl.SetState(StadiumLayout.DefaultFocus, -150f, 22f, 30f);
-            rig.Add("Free orbit", orbit);
-
-            // 4 · Behind goal: elevated in the end stand, looking down the pitch over the goal.
+            // 3 · Behind goal: elevated in the end stand, looking down the pitch over the goal.
             var behind = CreateCamera(rigGo.transform, "CM Behind Goal",
                 new Vector3(0f, 11f, -(StadiumLayout.StandSetbackEnd + 12f)), focus.transform, 34f);
             AddComposer(behind, new Vector2(1.2f, 0.8f));
             rig.Add("Behind goal", behind);
-
-            // 5 · Free fly: fly anywhere (right mouse = look, W/A/S/D/Q/E = move), driven by FreeFlyCamera.
-            var flyStart = new Vector3(18f, 3f, 30f);
-            var fly = CreateCamera(rigGo.transform, "CM Free Fly", flyStart, null, 55f);
-            fly.gameObject.AddComponent<FreeFlyCamera>()
-               .StartFrom(flyStart, Quaternion.LookRotation(StadiumLayout.DefaultFocus - flyStart, Vector3.up));
-            rig.Add("Free fly", fly);
 
             rig.Activate(0);
         }

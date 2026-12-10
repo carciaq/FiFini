@@ -174,17 +174,29 @@ namespace Fifini.Core.Tests
         }
 
         [Fact]
-        public void ScheduleCoversEverySetPieceFocusSlowMotionAndReplay()
+        public void ScheduleCoversEverySetPieceIdleWindAndSlowMotion()
         {
             var s = BenchmarkSchedule.Default();
             var pieces = s.Segments.Where(x => x.Action == BenchmarkAction.SetPiece).Select(x => x.SetPiece).ToList();
             Assert.Contains(SetPieceType.Penalty, pieces);
             Assert.Contains(SetPieceType.Corner, pieces);
             Assert.Contains(s.Segments, x => x.SetPiece == SetPieceType.FreeKick && x.Wall);
-            foreach (FocusTarget f in Enum.GetValues(typeof(FocusTarget)))
-                if (f != FocusTarget.Full) Assert.Contains(s.Segments, x => x.Action == BenchmarkAction.Focus && x.Focus == f);
+            Assert.Contains(s.Segments, x => x.Action == BenchmarkAction.Idle && x.WindSpeed > 0f);
             Assert.Contains(s.Segments, x => x.Action == BenchmarkAction.SlowMotion && x.TimeScale < 1f);
-            Assert.Contains(s.Segments, x => x.Action == BenchmarkAction.Replay);
+            // Only the idle segment changes the wind; the others keep the current setting.
+            Assert.All(s.Segments.Where(x => x.Action != BenchmarkAction.Idle), x => Assert.True(float.IsNaN(x.WindSpeed)));
+        }
+
+        [Fact]
+        public void SegmentWindSpeedIsClampedOrKept()
+        {
+            var s = new BenchmarkSchedule();
+            s.Add("a", BenchmarkAction.Idle, 1f, windSpeed: -3f);
+            s.Add("b", BenchmarkAction.Idle, 1f, windSpeed: float.PositiveInfinity);
+            s.Add("c", BenchmarkAction.Idle, 1f, windSpeed: 5f);
+            Assert.Equal(0f, s.Segments[0].WindSpeed);
+            Assert.True(float.IsNaN(s.Segments[1].WindSpeed));
+            Assert.Equal(5f, s.Segments[2].WindSpeed);
         }
 
         [Fact]

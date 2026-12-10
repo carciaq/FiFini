@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Fifini.Core.SetPieces;
-using Fifini.Core.Settings;
 
 namespace Fifini.Core.Diagnostics
 {
@@ -9,12 +8,11 @@ namespace Fifini.Core.Diagnostics
     {
         /// <summary>Configure and kick the set piece <see cref="BenchmarkSegment.SetPiece"/>.</summary>
         SetPiece,
-        /// <summary>Switch to <see cref="BenchmarkSegment.Focus"/>.</summary>
-        Focus,
-        /// <summary>Kick a set piece in slow motion (<see cref="BenchmarkSegment.TimeScale"/>), ball focus.</summary>
+        /// <summary>Kick a set piece in slow motion (<see cref="BenchmarkSegment.TimeScale"/>).</summary>
         SlowMotion,
-        /// <summary>Enter the replay of the last kick.</summary>
-        Replay,
+        /// <summary>No kick: the scene waits in setup while the wind (<see cref="BenchmarkSegment.WindSpeed"/>)
+        /// moves the flag, the net and the grass.</summary>
+        Idle,
     }
 
     /// <summary>One scripted part of the benchmark loop.</summary>
@@ -27,14 +25,15 @@ namespace Fifini.Core.Diagnostics
         public float Duration;
         public SetPieceType SetPiece = SetPieceType.Penalty;
         public bool Wall;
-        public FocusTarget Focus = FocusTarget.Full;
         public float TimeScale = 1f;
+        /// <summary>Wind speed for the segment, m/s; NaN keeps the current setting.</summary>
+        public float WindSpeed = float.NaN;
 
         public float End => Start + Duration;
     }
 
     /// <summary>
-    /// The fixed benchmark loop: penalty, free kick with a wall, corner, each focus mode, slow motion, replay.
+    /// The fixed benchmark loop: penalty, free kick with a wall, corner, idle with wind, slow motion.
     /// Durations are real seconds and scale with the requested total, so the run always takes the same time and
     /// two runs (High / Low, before / after a change) compare frame by frame. Owned by Stage D.
     /// </summary>
@@ -54,27 +53,26 @@ namespace Fifini.Core.Diagnostics
             s.Add("penalty", BenchmarkAction.SetPiece, 6f, piece: SetPieceType.Penalty);
             s.Add("free kick + wall", BenchmarkAction.SetPiece, 6f, piece: SetPieceType.FreeKick, wall: true);
             s.Add("corner", BenchmarkAction.SetPiece, 6f, piece: SetPieceType.Corner);
-            s.Add("focus flag", BenchmarkAction.Focus, 4f, focus: FocusTarget.Flag);
-            s.Add("focus net", BenchmarkAction.Focus, 4f, focus: FocusTarget.Net);
-            s.Add("focus player", BenchmarkAction.Focus, 4f, focus: FocusTarget.Player);
-            s.Add("focus ball", BenchmarkAction.Focus, 4f, focus: FocusTarget.Ball);
-            s.Add("focus grass", BenchmarkAction.Focus, 4f, focus: FocusTarget.Grass);
-            s.Add("slow motion 0.25x", BenchmarkAction.SlowMotion, 8f, piece: SetPieceType.FreeKick, wall: true,
-                  focus: FocusTarget.Ball, timeScale: 0.25f);
-            s.Add("replay", BenchmarkAction.Replay, 8f);
+            s.Add("idle + wind", BenchmarkAction.Idle, 6f, windSpeed: IdleWindSpeed);
+            s.Add("slow motion 0.25x", BenchmarkAction.SlowMotion, 6f, piece: SetPieceType.FreeKick, wall: true,
+                  timeScale: 0.25f);
             s.ScaleTo(totalSeconds);
             return s;
         }
 
+        /// <summary>Wind of the default schedule's idle segment, m/s (a strong breeze: flag and net keep moving).</summary>
+        public const float IdleWindSpeed = 9f;
+
         public void Add(string name, BenchmarkAction action, float duration, SetPieceType piece = SetPieceType.Penalty,
-                        bool wall = false, FocusTarget focus = FocusTarget.Full, float timeScale = 1f)
+                        bool wall = false, float timeScale = 1f, float windSpeed = float.NaN)
         {
             float start = Duration;
             _segments.Add(new BenchmarkSegment
             {
                 Name = name, Action = action, Start = start, Duration = System.Math.Max(0.1f, duration),
-                SetPiece = piece, Wall = wall, Focus = focus,
+                SetPiece = piece, Wall = wall,
                 TimeScale = float.IsFinite(timeScale) ? System.Math.Clamp(timeScale, 0.05f, 1f) : 1f,
+                WindSpeed = float.IsFinite(windSpeed) ? System.Math.Max(0f, windSpeed) : float.NaN,
             });
         }
 
