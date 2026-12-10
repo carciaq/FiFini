@@ -65,13 +65,21 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   - Create: `new ClothSystem(id, resX, resY, restPositions, settings, env)` or `ClothSystem.CreateGrid(...)`.
   - Read: `Positions`, `Normals`, `Triangles`, `Springs` (`A`, `B`, `RestLength`, `Type`), `InverseMass`,
     `ResolutionX/Y`, `Index(i, j)`, `Strain(spring)`, `TotalKineticEnergy(dt)`.
-  - Control: `Pin(index)`, `IsPinned`, `SetPinTarget(index, pos)` (moving anchors, e.g. shirt follows bones),
+  - Control: `Pin(index)`, `IsPinned`, `SetPinTarget(index, pos)` (moving anchors),
     `Colliders` (list of `ICollisionShape`), `Settings`, `Environment`, `Enabled`, `ResetToRest()`.
   - (D) `IterationScale` (default 1): multiplies `Settings.Iterations` (quality preset), result clamped 1–64.
   - Event `Contact(particleIndex, shape, normal, normalSpeed)` → used to transfer the ball's momentum to the net.
+  - (G1b) Sleeping (opt-in): `AllowSleep`, `IsSleeping`, `SleepSpeedThreshold`, `SleepDelay`, `WakeDistance`,
+    `WakeLookahead`, `WakeWindChange`, `SleepMaxWindSpeed`, `KeepAwakeConditions`, `SleptSteps`, `Wake()`, `Sleep()`,
+    event `SleepChanged(bool)`. A sleeping cloth skips its step; it wakes when a moving collider comes near, a pin
+    moves, the wind changes, a keep-awake condition holds, or on reset / replay read / new `Settings` or `Environment`.
+  - (G1b) `BoundsMin`/`BoundsMax` (colliders that can't reach them are skipped), `NormalsDirty` + `EnsureNormals()`
+    (normals once per rendered frame), `StateVersion` + `NotifyPositionsChanged()` (call it after writing
+    `Positions` from outside, so renderers re-upload and the cloth wakes).
+  - Runtime: `ClothComponent.AllowSleep` (net and flag sleep by default), protected virtual `ConfigureSleep`.
 - `ClothSettings` (`Density`, `StructuralStiffness`, `ShearStiffness`, `BendStiffness`, `Damping`, `Iterations`,
   `DragCoefficient`, `LiftCoefficient`, `ParticleRadius`, `ImpactAbsorption`) and `ClothPresets`
-  (`NylonFlag`, `GoalNet`, `CottonShirt`, `WetShirt`).
+  (`NylonFlag`, `GoalNet`, `CottonShirt`, `WetShirt` — the shirt presets are no longer used by the scene).
 
 ### Ball — `Fifini.Core.Ball`
 - `BallParams` (mass, radius, `DragCoefficient`, `MagnusScale`, `SpinDecay`, restitutions, frictions, rolling).
@@ -113,15 +121,17 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
 
 ### Settings — `Fifini.Core.Settings`
 - `SimSettings`: the single source of truth for every tweakable value (`Physics`, `Wind`, `Ball`, cloth
-  presets `Flag`/`Net`/`Shirt`, `TimeScale`, `Paused`, `SetPiece`, `Quality`, `GrassDensity`). The game writes it;
+  presets `Flag`/`Net`, `TimeScale`, `Paused`, `SetPiece`, `Quality`). (Phase 1 removed `Shirt` and `GrassDensity`.) The game writes it;
   systems read it every step (no caching of values).
 - Enums: `SimQuality`.
   - **(G1a) Removed on `scoreHero`:** `SimSettings.Shading`, `Focus`, `Overlays`, `Has(...)` and the enums
     `ShadingMode`, `FocusTarget`, `DebugOverlays` (demo-only: shading modes, focus modes, debug overlays).
 - (D) `SimQualityPreset.For(level)` / `Shared(level)`: what Low/High mean — `Grass` (`GrassQualityProfile`),
-  cloth `ClothIterationScale`, `ShirtIterationScale`, `FlagResolutionScale`, `NetCellSizeScale`, and URP
+  cloth `ClothIterationScale`, `FlagResolutionScale`, `NetCellSizeScale`, and URP
   `ShadowDistance`, `ShadowCascades`, `ShadowResolution`, `SoftShadows`, `SoftShadowQuality`, `Ssao`, `Msaa`,
-  `RenderScale`, `AdditionalLightsPerObject`, `Bloom`, `PostExtras`.
+  `RenderScale`, `AdditionalLightsPerObject`, `Bloom`, `PostExtras`, (G1d) `Cascade2Split`, `DepthTexture`.
+  (G1d) High = the game preset (2048 shadow map, 2 cascades, 60 m, soft shadows low, no SSAO, MSAA 2×); Low is cheaper.
+  `GrassQualityProfile`: `ShellCount`, `StrandsPerMetre`, `ShellFadeDistance`, `CellSize` (shell grass).
 
 ### Game (G) — `Fifini.Core.Game` (declared by G0; implementations per `docs/GAME_PLAN.md`)
 - `GamePhase { Menu, LevelIntro, Aim, RunUp, Flight, Result, LevelComplete, LevelFailed, GameOver }` (pause is a
@@ -182,7 +192,8 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   and `HudStatsCollector` moved from `Fifini.Runtime.UI` to `Fifini.Runtime.Diagnostics`.
 - `FifiniProfiling.Measure(SimSystem)` — `using` scope with a ProfilerMarker `FiFini.<System>` and a stopwatch;
   use it for work done outside the clock. Steps taken by the clock are measured automatically.
-- `QualityPresetApplier` swaps `QualitySettings.renderPipeline` between FifiniURP and FifiniURP_Low.
+- `QualityPresetApplier` swaps `QualitySettings.renderPipeline` between FifiniURP (game preset) and FifiniURP_Low.
+- `SimSystem`: `ClothFlag, ClothNet, Ball, Grass, SetPieces, Player, Other` (`ClothShirt` removed with the shirt cloth).
 - `BenchmarkRunner.Begin(quality, seconds)`; command line `-fifiniBenchmark [-fifiniQuality Low|High]
   [-fifiniBenchmarkSeconds N]`.
 
@@ -204,9 +215,8 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
 
 - (G1a) Everything uses URP Lit / Simple Lit or its own `Fifini/*` shader; there are no global shading keywords
   (`FIFINI_SHADING_*`, `Fifini/Shaded` and the wireframe overlay were removed).
-- Procedural draws (grass) get no per-object additional-light list from URP Forward. `GrassAdditionalLights`
-  (Runtime/Grass) uploads up to 8 spot/point lights each frame as globals `_FifiniGrassLight*`; grass shaders
-  read them in `FifiniGrassAdditionalLights` (GrassLighting.hlsl). These lights cast no shadows on grass.
+- (G1d) Grass is shell grass drawn by one MeshRenderer near the goal end; it gets URP's own additional-light loop
+  (Forward renderer — under Forward+ it would get none). `GrassAdditionalLights` / `_FifiniGrassLight*` were removed.
 
 ## 7. Ownership
 

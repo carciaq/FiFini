@@ -28,9 +28,6 @@ namespace Fifini.Core.Settings
         /// <summary>Multiplier on <c>ClothSettings.Iterations</c> of the flag and the net.</summary>
         public float ClothIterationScale = 1f;
 
-        /// <summary>Multiplier on the shirt's iterations (the shirt is small and close to the camera).</summary>
-        public float ShirtIterationScale = 1f;
-
         /// <summary>Multiplier on the flag's particle count per side.</summary>
         public float FlagResolutionScale = 1f;
 
@@ -85,7 +82,6 @@ namespace Fifini.Core.Settings
             Level = SimQuality.Low,
             Grass = GrassQualityProfile.Low(),
             ClothIterationScale = 0.6f,
-            ShirtIterationScale = 0.75f,
             FlagResolutionScale = 0.75f,
             NetCellSizeScale = 1.4f,
             ShadowDistance = 40f,

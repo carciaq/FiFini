@@ -119,9 +119,7 @@ namespace Fifini.Runtime.Diagnostics
             switch (system)
             {
                 case ClothComponent cloth:
-                    return cloth.Preset == ClothPresetSlot.Net ? SimSystem.ClothNet
-                         : cloth.Preset == ClothPresetSlot.Shirt ? SimSystem.ClothShirt
-                         : SimSystem.ClothFlag;
+                    return cloth.Preset == ClothPresetSlot.Net ? SimSystem.ClothNet : SimSystem.ClothFlag;
                 case BallSimulator _:
                     return SimSystem.Ball;
                 case SetPieceSequence _:

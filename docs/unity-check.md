@@ -1,5 +1,8 @@
 # Unity check — `main` @ `b9f1338` (Stage D merged) + `ws/a-fix-shader-reserved-words`
 
+> **On `scoreHero` this report is historical:** Phase 1 deleted `GrassBlade.shader`, `GrassGenerate.compute`,
+> `GrassTrample.compute`, `Shading/FifiniShaded.shader` and `Shading/FifiniWireframe.shader`.
+
 - Date: 2026-12-09
 - Editor: Unity 6000.0.85f2, Linux, batch mode **with graphics**: `-batchmode -force-glcore`
   (Mesa Intel RPL-P, "Forcing GfxDevice: OpenGL Core"). Earlier checks used `-nographics`, which never compiles

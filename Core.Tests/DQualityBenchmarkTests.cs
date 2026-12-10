@@ -31,7 +31,6 @@ namespace Fifini.Core.Tests
             Assert.True(lo.Grass.StrandsPerMetre <= hi.Grass.StrandsPerMetre);
             Assert.True(lo.Grass.ShellFadeDistance <= hi.Grass.ShellFadeDistance);
             Assert.True(lo.ClothIterationScale <= hi.ClothIterationScale);
-            Assert.True(lo.ShirtIterationScale <= hi.ShirtIterationScale);
             Assert.True(lo.FlagResolutionScale <= hi.FlagResolutionScale);
             Assert.True(lo.NetCellSizeScale >= hi.NetCellSizeScale);           // bigger cells = fewer particles
             Assert.True(lo.ShadowDistance <= hi.ShadowDistance);

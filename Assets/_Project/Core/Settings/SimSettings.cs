@@ -21,7 +21,6 @@ namespace Fifini.Core.Settings
         // Cloth materials
         public ClothSettings Flag = ClothPresets.NylonFlag();
         public ClothSettings Net = ClothPresets.GoalNet();
-        public ClothSettings Shirt = ClothPresets.CottonShirt();
 
         // Time
         /// <summary>1 = real time; 0.1–1 slow motion.</summary>
