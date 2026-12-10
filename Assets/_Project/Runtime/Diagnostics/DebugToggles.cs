@@ -9,10 +9,10 @@ namespace Fifini.Runtime.Diagnostics
     /// <summary>
     /// Debug switches shared by the runtime (Stage D).
     /// <list type="bullet">
-    /// <item><see cref="TestInputs"/>: the developer test inputs (B2's <c>BallTestKick</c> K/R/O, C1's
-    /// <c>PlayerTestInput</c> F5–F8). On in the editor (menu FiFini ▸ Debug ▸ Test Inputs), off in a release build
+    /// <item><see cref="TestInputs"/>: gate for developer-only test inputs (the demo's test keys are gone; new
+    /// developer keys should check it). On in the editor (menu FiFini ▸ Debug ▸ Test Inputs), off in a release build
     /// unless it was started with <c>-fifiniDebug</c>.</item>
-    /// <item><see cref="PerfHud"/>: per-system ms and CPU/GPU frame time in the HUD. Toggle with F9.</item>
+    /// <item><see cref="PerfHud"/>: the perf HUD (<see cref="PerfHudSource"/>). Toggle with F9.</item>
     /// </list>
     /// </summary>
     public static class DebugToggles
@@ -32,7 +32,7 @@ namespace Fifini.Runtime.Diagnostics
             set => _testInputs = value;
         }
 
-        /// <summary>Detailed performance lines in the HUD (F9).</summary>
+        /// <summary>Perf HUD visible (F9).</summary>
         public static bool PerfHud { get; set; }
 
         public static event Action Changed;

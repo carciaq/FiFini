@@ -8,15 +8,14 @@ namespace Fifini.EditorTools
 {
     /// <summary>
     /// B2 scene content: the ball on the penalty spot (registered as <see cref="SceneKeys.Ball"/>) with its
-    /// <see cref="BallComponent"/> (simulator, goal-frame obstacles, overlays) and the temporary
-    /// <see cref="BallTestKick"/> (K = solve + kick at a random goal-mouth target, R = reset, O = overlays).
+    /// <see cref="BallComponent"/> (simulator, goal-frame obstacles).
     /// If no goal frame visual has been registered yet (B4 owns it), a plain placeholder frame is added so the
     /// collisions can be seen; it is not registered under <see cref="SceneKeys.GoalFrame"/>.
     /// </summary>
     public sealed class BallSceneStep : ISceneBuildStep
     {
         public int Order => 300;
-        public string Name => "Ball (simulator, goal-frame obstacles, test kick)";
+        public string Name => "Ball (simulator, goal-frame obstacles)";
 
         public void Build(SceneBuildContext ctx)
         {
@@ -37,8 +36,6 @@ namespace Fifini.EditorTools
             var ball = go.AddComponent<BallComponent>();
             ball.StartPosition = start;
             ball.AddGoalFrame = true;
-            var kick = go.AddComponent<BallTestKick>();
-            kick.Ball = ball;
             ctx.Register(SceneKeys.Ball, go);
 
             if (ctx.Get(SceneKeys.GoalFrame) == null) BuildPlaceholderFrame(ctx);

@@ -6,31 +6,10 @@ using Fifini.Core.Wind;
 
 namespace Fifini.Core.Settings
 {
-    public enum ShadingMode { Flat, Gouraud, Phong, Pbr }
-
-    public enum FocusTarget { Full, Flag, Net, Player, Ball, Grass }
-
-    [System.Flags]
-    public enum DebugOverlays
-    {
-        None = 0,
-        Wireframe = 1 << 0,
-        Springs = 1 << 1,
-        PinnedParticles = 1 << 2,
-        Normals = 1 << 3,
-        WindVectors = 1 << 4,
-        BallForces = 1 << 5,
-        Trajectory = 1 << 6,
-        SolverTrials = 1 << 7,
-        Colliders = 1 << 8,
-        Skeleton = 1 << 9,
-    }
-
     public enum SimQuality { Low, High }
 
     /// <summary>
-    /// Single source of truth for every user-tweakable parameter. The UI writes here; systems read from here.
-    /// The Unity side wraps it in a ScriptableObject / component (workstream B6) without duplicating fields.
+    /// Single source of truth for every tweakable parameter. The game writes here; systems read from here every step.
     /// </summary>
     public sealed class SimSettings
     {
@@ -52,10 +31,7 @@ namespace Fifini.Core.Settings
         // Set piece
         public SetPieceConfig SetPiece = new SetPieceConfig();
 
-        // Rendering / presentation
-        public ShadingMode Shading = ShadingMode.Pbr;
-        public FocusTarget Focus = FocusTarget.Full;
-        public DebugOverlays Overlays = DebugOverlays.None;
+        // Rendering
         public SimQuality Quality = SimQuality.High;
 
         /// <summary>Grass blades per m² near the camera.</summary>
@@ -65,7 +41,5 @@ namespace Fifini.Core.Settings
         {
             Physics = new PhysicsEnvironment(new NoiseWindField(Wind));
         }
-
-        public bool Has(DebugOverlays overlay) => (Overlays & overlay) != 0;
     }
 }

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Fifini.Core.SetPieces;
 using Fifini.Core.Time;
-using Fifini.Runtime.Shading;
 using UnityEngine;
 
 namespace Fifini.Runtime.SetPieces
@@ -94,15 +93,16 @@ namespace Fifini.Runtime.SetPieces
             if (material != null) r.sharedMaterial = material;
         }
 
-        /// <summary>A Fifini/Shaded material (follows the shading modes), else URP Lit.</summary>
+        public const string UrpLitShaderName = "Universal Render Pipeline/Lit";
+
+        /// <summary>A URP Lit material of <paramref name="color"/> (smoothness 0.3), or null without URP.</summary>
         public static Material CreateMaterial(Color color)
         {
-            var m = FifiniShadedMaterials.Create(null, color, 0.3f);
-            if (m != null) return m;
-            var lit = Shader.Find(FifiniShadedMaterials.UrpLitShaderName);
+            var lit = Shader.Find(UrpLitShaderName);
             if (lit == null) return null;
-            m = new Material(lit) { name = "Mannequin" };
+            var m = new Material(lit) { name = "Mannequin" };
             m.SetColor("_BaseColor", color);
+            m.SetFloat("_Smoothness", 0.3f);
             return m;
         }
 

@@ -7,15 +7,12 @@ using UnityEngine.InputSystem;
 
 namespace Fifini.Runtime.SetPieces
 {
-    /// <summary>Set-piece shortcut keys. Chosen to stay clear of B2 (K/R/O), B4 (1–9, C, L, W/A/S/D/Q/E, Shift),
-    /// B5 (F1–F5) and B6 (Tab, H, Space, N, T, comma, period, brackets).</summary>
+    /// <summary>Set-piece shortcut keys (P, G, X, V, arrows, Esc).</summary>
     public enum SetPieceKey { Place, Target, Kick, ToggleHeight, PowerUp, PowerDown, CurveLeft, CurveRight, Cancel }
 
     /// <summary>
     /// Mouse and keyboard for the set pieces, with the Input System when its backend is enabled and the legacy Input
-    /// Manager otherwise (same pattern as SceneInput / UIInput). Left clicks only: the free orbit camera uses the right
-    /// and middle buttons, so placing the ball or picking a target never orbits the camera. Clicks over the UI Toolkit
-    /// panel are ignored (<see cref="PointerOverUI"/>).
+    /// Manager otherwise. Left clicks only. Clicks over a UI Toolkit panel are ignored (<see cref="PointerOverUI"/>).
     /// </summary>
     public static class SetPieceInput
     {

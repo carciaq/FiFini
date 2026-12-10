@@ -3,11 +3,8 @@ using Fifini.Core.Ball;
 using Fifini.Core.Diagnostics;
 using Fifini.Core.SetPieces;
 using Fifini.Core.Settings;
-using Fifini.Core.Time;
 using Fifini.Runtime.Diagnostics;
-using Fifini.Runtime.Replay;
 using Fifini.Runtime.Stadium;
-using Fifini.Runtime.UI;
 using UnityEngine;
 using NVector3 = System.Numerics.Vector3;
 
@@ -20,7 +17,7 @@ namespace Fifini.Runtime.SetPieces
     /// <see cref="ShotOutcomeTracker"/>; drives whatever <see cref="ISetPieceKicker"/>, <see cref="ISetPieceKeeper"/> and
     /// <see cref="ISetPieceWallVisual"/> are in the scene (highest priority wins, C2's capsules are the fallback).
     ///
-    /// Controls (also the UI's Place / Pick target / Kick buttons through <see cref="SetPieceUIHooks"/>):
+    /// Keyboard controls (<see cref="SetPieceInput"/>):
     /// P place the ball (left click on the pitch; the legal zone is highlighted), G pick the target (left click in the
     /// goal mouth: 3 × 3 grid, Shift = exact point; for a corner, a click in the box sets a cross target), X kick,
     /// V driven / chipped, ↑/↓ power, ←/→ curve, Esc cancels the current mode.
@@ -39,8 +36,6 @@ namespace Fifini.Runtime.SetPieces
         [SerializeField] float runUpDistance = 2.6f;
         [Tooltip("Sideways offset of the run-up (angled approach), m.")]
         [SerializeField] float runUpSideOffset = 1.0f;
-        [Tooltip("Enter the replay automatically when the result is in.")]
-        [SerializeField] bool autoReplay = true;
         [Tooltip("Camera (CameraRig name) for penalties / for corners and free kicks during the run-up.")]
         [SerializeField] string penaltyCamera = "Behind goal";
         [SerializeField] string defaultCamera = "Broadcast";
@@ -61,8 +56,6 @@ namespace Fifini.Runtime.SetPieces
         SimulationHost _host;
         bool _registered;
         BallSimulator _hookedBall;
-        ReplayController _replay;
-        float _nextReplayScan;
         ISetPieceKicker _kicker;
         ISetPieceKeeper _keeper;
         ISetPieceWallVisual _wallVisual;
@@ -121,27 +114,18 @@ namespace Fifini.Runtime.SetPieces
 
         void OnEnable()
         {
-            SetPieceUIHooks.PlacementRequested += OnPlacementRequested;
-            SetPieceUIHooks.TargetPickRequested += OnTargetRequested;
-            SetPieceUIHooks.KickRequested += Kick;
             if (Instance == null) Instance = this;
             TryRegister();
-            HookReplay();
         }
 
         void OnDisable()
         {
-            SetPieceUIHooks.PlacementRequested -= OnPlacementRequested;
-            SetPieceUIHooks.TargetPickRequested -= OnTargetRequested;
-            SetPieceUIHooks.KickRequested -= Kick;
             if (_registered && _host != null)
             {
                 _host.Unregister(_sequence);
                 if (_host.Clock != null) _host.Clock.AfterStep -= OnAfterStep;
             }
             _registered = false;
-            if (_replay != null) _replay.ReplayStateChanged -= OnReplayStateChanged;
-            _replay = null;
             if (Instance == this) Instance = null;
             UnhookBall();
             _wall.Detach();
@@ -162,15 +146,6 @@ namespace Fifini.Runtime.SetPieces
             if (ball == null) ball = FindFirstObjectByType<BallComponent>();
             ResolveActors(true);
             ReadyActors();
-        }
-
-        /// <summary>Listens to replay start/end (retried from Update until the replay controller exists).</summary>
-        void HookReplay()
-        {
-            if (_replay != null || Time.unscaledTime < _nextReplayScan) return;
-            _nextReplayScan = Time.unscaledTime + 1f;
-            _replay = ReplayController.Instance != null ? ReplayController.Instance : FindFirstObjectByType<ReplayController>();
-            if (_replay != null) _replay.ReplayStateChanged += OnReplayStateChanged;
         }
 
         void HookBall()
@@ -215,24 +190,19 @@ namespace Fifini.Runtime.SetPieces
         void UpdateDirector()
         {
             if (!_registered) TryRegister();
-            if (_replay == null) HookReplay();
             if (Config == null || ball == null) return;
             HookBall();
             if (!Alive(_kicker) || !Alive(_keeper)) ResolveActors();
 
-            bool replaying = ReplayController.Instance != null && ReplayController.Instance.InReplay;
-            if (!replaying && !_sequence.Busy) SyncWithConfig();
+            if (!_sequence.Busy) SyncWithConfig();
 
-            if (keyboardShortcuts && !replaying) HandleKeys();
-            if (!replaying)
-            {
-                if (Mode == InputMode.Placing) UpdatePlacement();
-                else if (Mode == InputMode.Targeting) UpdateTargeting();
-            }
+            if (keyboardShortcuts) HandleKeys();
+            if (Mode == InputMode.Placing) UpdatePlacement();
+            else if (Mode == InputMode.Targeting) UpdateTargeting();
             DrawOverlays();
         }
 
-        /// <summary>Reacts to the UI changing the type/corner: moves the ball to a legal position and re-poses the actors.</summary>
+        /// <summary>Reacts to the settings changing the type/corner: moves the ball to a legal position and re-poses the actors.</summary>
         void SyncWithConfig()
         {
             var cfg = Config;
@@ -373,12 +343,10 @@ namespace Fifini.Runtime.SetPieces
             return true;
         }
 
-        /// <summary>Leaves the replay / a finished kick so the user can set up again. False while a kick is in flight.</summary>
+        /// <summary>Leaves a finished kick so the user can set up again. False while a kick is in flight.</summary>
         bool PrepareForSetup()
         {
             if (Config == null || ball == null) return false;
-            var replay = ReplayController.Instance;
-            if (replay != null && replay.InReplay) replay.ExitReplay();
             if (_sequence.Phase == SequencePhase.Result || _sequence.Phase == SequencePhase.Replay) ResetToSetup();
             return !_sequence.Busy;
         }
@@ -386,7 +354,7 @@ namespace Fifini.Runtime.SetPieces
         // ======================================================================================================
         // Kick sequence
 
-        /// <summary>Plays the configured set piece (UI "Kick", key X). After a finished kick it resets first.</summary>
+        /// <summary>Plays the configured set piece (key X). After a finished kick it resets first.</summary>
         public void Kick()
         {
             if (!PrepareForSetup()) return;
@@ -403,9 +371,7 @@ namespace Fifini.Runtime.SetPieces
 
         void OnRunUp(float time)
         {
-            // A focus mode (C3) owns the camera while active: only switch in Full view.
-            if (Settings.Focus == FocusTarget.Full)
-                ActivateCamera(Config.Type == SetPieceType.Penalty ? penaltyCamera : defaultCamera);
+            ActivateCamera(Config.Type == SetPieceType.Penalty ? penaltyCamera : defaultCamera);
             _status = "Run-up";
             Vector3 ballPos = ball.Simulator.State.Position.ToUnity();
             Vector3 target = _request.Target.ToUnity();
@@ -431,10 +397,6 @@ namespace Fifini.Runtime.SetPieces
             var cfg = Config;
             if (forced && Alive(_kicker)) _kicker.Cancel();
             _kickCount++;
-
-            string label = cfg.Type == SetPieceType.FreeKick && SetPieceRules.IsIndirect(cfg.Type, cfg.KickPosition)
-                ? "Indirect free kick" : cfg.Type.ToString();
-            ReplayController.Instance?.AddMarker(ReplayMarkerKind.Kick, label, time);
 
             // Launch: solver limited to a driven or chipped elevation range.
             var solver = ball.Solver;
@@ -506,7 +468,6 @@ namespace Fifini.Runtime.SetPieces
                     sim.State.Velocity = GoalkeeperBrain.ParryVelocity(sim.State.Velocity, sim.State.Position);
                     sim.State.AngularVelocity *= 0.2f;
                     _tracker.NotifySave();
-                    ReplayController.Instance?.AddMarker(ReplayMarkerKind.Custom, "Save", time);
                 }
             }
             // Ball went past (e.g. deflected by the wall onto another path): no save after all.
@@ -531,16 +492,8 @@ namespace Fifini.Runtime.SetPieces
                       $"{_decision.SaveProbability:P0}{(_decision.Reachable ? "" : ", out of reach")})");
         }
 
-        void OnReplay(float time)
-        {
-            var replay = ReplayController.Instance;
-            if (!autoReplay || replay == null || !replay.EnterReplay()) ResetToSetup();
-        }
-
-        void OnReplayStateChanged(bool inReplay)
-        {
-            if (!inReplay && _sequence.Phase == SequencePhase.Replay) ResetToSetup();
-        }
+        /// <summary>The sequence's replay phase: there is no replay viewer any more, so go straight back to setup.</summary>
+        void OnReplay(float time) => ResetToSetup();
 
         /// <summary>Back to Setup: ball on its kick position, actors ready.</summary>
         public void ResetToSetup()
@@ -607,8 +560,6 @@ namespace Fifini.Runtime.SetPieces
         static void ActivateCamera(string cameraName)
         {
             var rig = CameraRig.Instance;
-            // The user is flying or orbiting the camera by hand: don't take it away from them.
-            if (rig != null && rig.ActiveIsUserControlled) return;
             if (rig != null && !string.IsNullOrEmpty(cameraName)) rig.Activate(cameraName);
         }
 

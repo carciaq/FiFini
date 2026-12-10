@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Fifini.Core.Diagnostics;
-using Fifini.Runtime.UI;
 using UnityEngine;
 
 namespace Fifini.Runtime.Diagnostics
@@ -40,18 +39,27 @@ namespace Fifini.Runtime.Diagnostics
     }
 
     /// <summary>
-    /// Adds performance lines to B6's HUD (<see cref="IHudStatsSource"/>) while <see cref="DebugToggles.PerfHud"/> is
-    /// on (F9): CPU/GPU frame ms, simulation steps per frame and ms, dropped steps, and the smoothed cost of every
-    /// system (cloth flag / net / shirt, ball, grass, set pieces, player).
+    /// The developer perf HUD, toggled with F9 (<see cref="DebugToggles.PerfHud"/>): an IMGUI box in the top-left
+    /// corner with fps / frame ms, simulation time and state, cloth particles and springs, grass blades, CPU/GPU frame
+    /// ms, simulation steps per frame and ms, dropped steps, and the smoothed cost of every system (cloth flag / net /
+    /// shirt, ball, grass, set pieces, player). Other components add lines through <see cref="IHudStatsSource"/>.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class PerfHudSource : MonoBehaviour, IHudStatsSource
     {
-        [Tooltip("Show the performance lines from the start (F9 toggles them).")]
+        [Tooltip("Show the perf HUD from the start (F9 toggles it).")]
         [SerializeField] bool startVisible;
+        [Tooltip("Seconds between two refreshes of the text.")]
+        [SerializeField] float refreshInterval = 0.25f;
 
         static readonly SimSystem[] Systems = (SimSystem[])System.Enum.GetValues(typeof(SimSystem));
         readonly StringBuilder _sb = new StringBuilder(256);
+        readonly StringBuilder _text = new StringBuilder(512);
+        readonly HudStatsCollector _collector = new HudStatsCollector();
+        float _smoothedDt = 1f / 60f;
+        float _nextRefresh;
+        string _shown = "";
+        GUIStyle _style;
 
         void Awake()
         {
@@ -66,6 +74,57 @@ namespace Fifini.Runtime.Diagnostics
                 DebugToggles.PerfHud = !DebugToggles.PerfHud;
                 DebugToggles.NotifyChanged();
             }
+            float dt = Time.unscaledDeltaTime;
+            if (dt > 0f) _smoothedDt = Mathf.Lerp(_smoothedDt, dt, 0.1f);
+            if (!DebugToggles.PerfHud || Time.unscaledTime < _nextRefresh) return;
+            _nextRefresh = Time.unscaledTime + Mathf.Max(0.05f, refreshInterval);
+            _shown = BuildText();
+        }
+
+        string BuildText()
+        {
+            var c = CultureInfo.InvariantCulture;
+            _text.Clear();
+            _text.Append((1f / Mathf.Max(1e-4f, _smoothedDt)).ToString("F0", c)).Append(" fps · ")
+                 .Append((_smoothedDt * 1000f).ToString("F1", c)).Append(" ms");
+            var host = SimulationHost.Instance;
+            if (host == null || host.Clock == null || host.Settings == null)
+            {
+                _text.Append("\nno SimulationHost");
+                return _text.ToString();
+            }
+            var clock = host.Clock;
+            var settings = host.Settings;
+            string state = settings.Paused ? "PAUSED"
+                         : settings.TimeScale < 0.999f ? "SLOW " + settings.TimeScale.ToString("F2", c) + "x" : "LIVE";
+            _text.Append("\nt ").Append(clock.Time.ToString("F2", c)).Append(" s · step ").Append(clock.StepCount)
+                 .Append(" · ").Append(state);
+
+            var stats = _collector.Collect(host.Replayables);
+            _text.Append("\nparticles ").Append(stats.Particles.ToString("N0", c))
+                 .Append(" · springs ").Append(stats.Springs.ToString("N0", c))
+                 .Append(" · blades ").Append(stats.Blades > 0 ? stats.Blades.ToString("N0", c) : "-");
+            foreach (var extra in stats.Extra) _text.Append('\n').Append(extra.Key).Append(' ').Append(extra.Value);
+            return _text.ToString();
+        }
+
+        void OnGUI()
+        {
+            if (!DebugToggles.PerfHud || string.IsNullOrEmpty(_shown)) return;
+            if (_style == null)
+            {
+                _style = new GUIStyle(GUI.skin.box)
+                {
+                    alignment = TextAnchor.UpperLeft,
+                    fontSize = 13,
+                    wordWrap = false,
+                    padding = new RectOffset(8, 8, 6, 6),
+                };
+                _style.normal.textColor = Color.white;
+            }
+            var content = new GUIContent(_shown);
+            Vector2 size = _style.CalcSize(content);
+            GUI.Box(new Rect(10f, 10f, size.x, size.y), content, _style);
         }
 
         public void CollectHudStats(HudStats stats)
