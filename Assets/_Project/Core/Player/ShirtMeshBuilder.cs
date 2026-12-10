@@ -57,20 +57,22 @@ namespace Fifini.Core.Player
         public float SleeveRootScale = 1.05f;
         /// <summary>Fraction of the texture's U range used by the torso; sleeves use the rest.</summary>
         public float TorsoUvWidth = 0.8f;
-        /// <summary>Stiffness is 0 (pinned) above this height below the shoulder joints, m.</summary>
+        /// <summary>Stiffness (ripple mask) is 0 (no ripple) above this height below the shoulder joints, m.</summary>
         public float PinnedBelowShoulder = 0.02f;
     }
 
     /// <summary>
     /// Shirt geometry: one torso tube and two sleeve tubes (separate pieces that overlap at the armholes).
-    /// Columns are duplicated at the UV seam; <see cref="ShirtClothTopology"/> welds them back for the simulation.
+    /// Columns are duplicated at the UV seam. The shirt is a plain skinned mesh (no cloth simulation); its motion is
+    /// a vertex-shader ripple (Fifini/Shirt) weighted by <see cref="Stiffness"/>.
     /// </summary>
     public sealed class ShirtMeshData
     {
         public Vector3[] Positions;
         public Vector2[] UVs;
         public int[] Triangles;
-        /// <summary>0 = held to the skinned shirt (collar, shoulders), 1 = freest (hem, cuffs).</summary>
+        /// <summary>Ripple mask: 0 = held to the body (collar, shoulders), 1 = freest (hem, cuffs). Stored in the
+        /// shirt mesh's UV2.x; the Fifini/Shirt shader scales its wind/speed ripple by it.</summary>
         public float[] Stiffness;
         public ShirtBodyPart[] Parts;
         public int TorsoSegments, TorsoRings, SleeveSegments, SleeveRings;

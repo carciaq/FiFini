@@ -21,10 +21,11 @@ namespace Fifini.EditorTools
     /// <item><b>PlayerShirt.asset</b>: a T-shirt fitted around Beta_Surface (<see cref="ShirtMeshBuilder"/>: torso tube
     /// + short sleeves + collar, ~1.5 cm off the skin), skinned to the same bones by copying the nearest body
     /// vertex's weights (torso → spine chain only, sleeves → upper arm/shoulder). UV2 = (stiffness, part): the
-    /// max-distance map of the cloth (0 collar/shoulders … 1 hem/cuffs).</item>
+    /// ripple mask read by the Fifini/Shirt shader (0 collar/shoulders … 1 hem/cuffs); no cloth simulation.</item>
     /// <item><b>PlayerBodyKit.asset</b>: a copy of Beta_Surface split into submeshes by region — skin, shirt colour
     /// under the shirt (hides poke-through), shorts, socks, boots — chosen from bind-pose height and the dominant bone.</item>
-    /// <item><b>PlayerBodyData.asset</b>: the shirt's collision capsules (chest, spine, upper/lower arms) fitted to the body.</item>
+    /// <item><b>PlayerBodyData.asset</b>: collision capsules (chest, spine, upper/lower arms) fitted to the body (kept for
+    /// optional <see cref="BodyCapsules"/>; the scene no longer uses them).</item>
     /// </list>
     /// </summary>
     public static class PlayerKitBuilder
