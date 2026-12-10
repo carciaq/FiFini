@@ -229,6 +229,13 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   Flight → Flight; Result → Goal on a goal, otherwise Flight. Blends: Overview → Aim 0.6 s, Aim → Flight 0.45 s, → Goal
   0.5 s, → Overview 1.0 s (ease in/out); next shot → Aim is a cut. `GameCameraDirector.Instance.AimSettled` is true once the
   aim camera is live and still (the director may gate swipe input on it). Set-piece code no longer switches cameras.
+- (G3b) Feel/Audio (`Runtime/Game/Feel`, `Fifini.Runtime.Game.Feel`; scene step Game · 1120 `Editor/Game/FeelSceneStep`):
+  `GameFeelHub` (`Instance`) re-raises existing events only — `Kicked`, `FrameHit` (post/crossbar, `GameFeelMath.IsGoalFrameContact`),
+  `Bounced`, `NetHit`, `Launched`, `ShotDecided`, `GoalScored`, `BallReset`, `PhaseChanged`, `ShotResolved`; `ShotInFlight`, `Paused`.
+  `BallTrail` (TrailRenderer, `Fifini/BallTrail`), `GoalMoment` (goal slow motion through `SimSettings.TimeScale`, always restored,
+  skipped during the benchmark; flash = runtime global Volume weight pulse), `GameCameraShake` (CM impulse sources; listeners on the
+  rig's CM cameras), `GameAudio` (`Instance`, `Play(GameFeelSound)`, `PlayAt`, `PlayUiClick()`; clips from `Art/Audio/<name>.wav|ogg`,
+  names in `GameFeelSynth.FileName`, synthesised placeholders when missing).
 
 ### Diagnostics (D) — `Fifini.Runtime.Diagnostics`
 - `DebugToggles.TestInputs` (gate for developer-only keys: on in the editor, off in builds unless `-fifiniDebug`;
