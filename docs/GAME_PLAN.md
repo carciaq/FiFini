@@ -104,13 +104,13 @@ optional target zone, wall size, keeper skill, wind.
 - Declare the new Core contracts as stubs with doc comments (implemented in Phase 2):
   - `Core/Game`: `ShotSwipe` (sampled screen/pitch points + timestamps), `ShotIntent` (direction, power 0..1,
     curve −1..1, lift 0..1), `IShotMapper.Map(ShotSwipe) → ShotIntent`, `ShotIntent → (velocity, spin)` mapping
-    signature, `LevelDefinition`, `LevelTarget`, `GameSession` (lives, goals, level index, shot index, events
+    signature, `LevelDefinition`, `LevelTarget`, `IGameSession` (lives, goals, level index, shot index, events
     `ShotResolved`, `LevelCompleted`, `LevelFailed`, `GameOver`), `GamePhase` enum.
-  - `Runtime/Game`: `GameDirector.Instance` interface surface (`StartRun()`, `CurrentSession`, events),
-    `IGameHud` (what the HUD reads).
-- Remove from `SimSettings` the demo-only members (`Shading`, `Focus`, `Overlays`) and the enums
-  `ShadingMode`, `FocusTarget`, `DebugOverlays` — **or**, if removing breaks too much at once, mark them
-  `[Obsolete]` and let G1a delete them with their users (preferred: G1a deletes, G0 only marks).
+  - `Runtime/Game`: `IGameDirector` (`Session`, `Paused`, `StartRun()`, `ReturnToMenu()`) and
+    `GameDirectorLocator.Current`. The HUD reads `IGameSession` directly (no separate `IGameHud`).
+- Mark the demo-only `SimSettings` members (`Shading`, `Focus`, `Overlays`) and the enums `ShadingMode`,
+  `FocusTarget`, `DebugOverlays` as deprecated in `CONTRACTS.md`; G1a deletes them with their users.
+  *(Done: documented, not `[Obsolete]`, since `Core.Compat` treats warnings as errors.)*
 - `SimClock`/`SimulationHost`: lower the default `MaxStepsPerAdvance` to 3, so an overloaded frame slows the
   simulation down slightly instead of spiralling to 5 fps. Tests in `ClockTests.cs`.
 - `BenchmarkRunner` CSV: add `is_editor` and `build_type` columns (G0 may touch `Runtime/Diagnostics` for this).
@@ -188,7 +188,7 @@ p95 frame ≤ 16.6 ms during shots. Send the CSV.
   a reference swipe hits the goal mouth with `BallSimulator.Predict`.
 
 **G2b — Game rules and levels** (owns `Core/Game/Game*`, `Core/Game/Level*`, `Core.Tests/GameRules*Tests.cs`)
-- `GameSession`: run state machine (`Menu → LevelIntro → Playing → LevelComplete / LevelFailed → GameOver`),
+- `GameSession : IGameSession`: run state machine (`Menu → LevelIntro → Playing → LevelComplete / LevelFailed → GameOver`),
   3 lives, total goals, shots left, target check (`LevelTarget`: goals needed of shots allowed, optional zone).
 - `LevelCatalog`: 12–15 levels with a difficulty curve (penalty → free kicks with growing walls and keeper
   skill → corners and wind → zone targets).
@@ -196,7 +196,7 @@ p95 frame ≤ 16.6 ms during shots. Send the CSV.
 - Tests: life lost on failed target, game over at 0, goals always counted, zone goals, level progression.
 
 **G2c — Shot flow (director)** (owns `Runtime/SetPieces`, `Core/SetPieces` logic files, `Runtime/Game/GameDirector.cs`, `Editor/Game`)
-- `GameDirector`: drives `GameSession`; for each shot places ball, kicker, keeper and wall from the
+- `GameDirector : IGameDirector` (registers in `GameDirectorLocator`): drives the `IGameSession`; for each shot places ball, kicker, keeper and wall from the
   `LevelDefinition`, waits for the swipe, triggers the run-up (`ISetPieceKicker`), launches the ball at foot
   contact with the mapped velocity/spin, reports the outcome, resets in < 1 s.
 - Simplify `SetPieceDirector` to what the game needs (no placement mode, no target clicking, no UI hooks).
@@ -219,7 +219,7 @@ change correctly (shown in the Console/perf HUD until Phase 3).
 - UI Toolkit: main menu (Play, Quit), level intro card (level number + target text), HUD (goals, 3 hearts,
   shots left, target progress), result banners (GOAL / SAVED / POST / MISS), level complete, level failed
   (−1 life), game over (total goals, Play again), pause (Esc).
-- Reads only `IGameHud` / `GameSession` events.
+- Reads only `GameDirectorLocator.Current.Session` (`IGameSession`) and its events.
 
 **G3b — Game feel** (owns `Runtime/Game/Feel/`, `Rendering/Game/`, `Art/Audio` (with the assets you provide))
 - Ball trail during flight, small camera shake on post hits, brief slow-motion (`SimSettings.TimeScale`) when the

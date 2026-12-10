@@ -18,6 +18,10 @@ namespace Fifini.Runtime
         [Tooltip("Physics steps per simulated second.")]
         [SerializeField] int stepsPerSecond = 120;
 
+        [Tooltip("Most physics steps taken in one frame. A slower frame slows the simulation down a little instead " +
+                 "of taking more steps (which would make the next frame even slower).")]
+        [SerializeField] int maxStepsPerFrame = SimClock.DefaultMaxStepsPerAdvance;
+
         public static SimulationHost Instance { get; private set; }
 
         public SimSettings Settings { get; private set; }
@@ -39,7 +43,7 @@ namespace Fifini.Runtime
             }
             Instance = this;
             Settings = new SimSettings();
-            Clock = new SimClock(1f / Mathf.Max(30, stepsPerSecond));
+            Clock = new SimClock(1f / Mathf.Max(30, stepsPerSecond), Mathf.Max(1, maxStepsPerFrame));
             // Stage D: per-system ProfilerMarkers + stopwatch timings for the HUD and the benchmark.
             FifiniProfiling.StepProfiler.Clear();
             Clock.StepObserver = FifiniProfiling.StepProfiler;

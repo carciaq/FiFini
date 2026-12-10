@@ -108,7 +108,11 @@ namespace Fifini.Runtime.Diagnostics
             settings.Quality = quality;
             settings.Paused = false;
             _schedule = BenchmarkSchedule.Default(seconds > 0f ? seconds : durationSeconds);
-            _recording = new BenchmarkRecording((int)(_schedule.Duration * 144f));
+            _recording = new BenchmarkRecording((int)(_schedule.Duration * 144f))
+            {
+                IsEditor = Application.isEditor,
+                BuildType = Application.isEditor ? "editor" : (Debug.isDebugBuild ? "development" : "release"),
+            };
             _director = SetPieceDirector.Instance != null ? SetPieceDirector.Instance : FindFirstObjectByType<SetPieceDirector>();
             _grass = FindFirstObjectByType<GrassSystem>();
             _ball = FindFirstObjectByType<BallComponent>();
@@ -232,7 +236,7 @@ namespace Fifini.Runtime.Diagnostics
             string dir = Application.persistentDataPath;
             string csv = Path.Combine(dir, baseName + ".csv");
             string txt = Path.Combine(dir, baseName + ".txt");
-            string summary = _recording.SummaryText($"{_quality} · {Screen.width}x{Screen.height} · {SystemInfo.graphicsDeviceName}");
+            string summary = _recording.SummaryText($"{_quality} · {_recording.BuildType} · {Screen.width}x{Screen.height} · {SystemInfo.graphicsDeviceName}");
             try
             {
                 Directory.CreateDirectory(dir);

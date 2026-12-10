@@ -141,9 +141,22 @@ namespace Fifini.Core.Tests
             Assert.Contains("\"free kick, wall\"", lines[2]);
             Assert.Contains("12.500,8.000,,2", lines[1]);   // missing GPU time = empty field
 
+            Assert.EndsWith(",0,unknown", lines[1]);          // run columns: not editor, build type not set
+
             string summary = rec.SummaryText("High");
             Assert.Contains("frames over 16.7 ms: 1 / 2", summary);
             Assert.Contains("penalty:", summary);
+        }
+
+        [Fact]
+        public void CsvRowsCarryEditorFlagAndBuildType()
+        {
+            var rec = new BenchmarkRecording { IsEditor = true, BuildType = "editor" };
+            rec.Add(new BenchmarkFrame { Time = 0f, Segment = "penalty", FrameMs = 10f });
+            var lines = rec.ToCsv().TrimEnd('\n').Split('\n');
+            Assert.EndsWith("is_editor,build_type", lines[0]);
+            Assert.EndsWith(",1,editor", lines[1]);
+            Assert.Equal(lines[0].Split(',').Length, lines[1].Split(',').Length);
         }
 
         // ---------------------------------------------------------------- benchmark schedule

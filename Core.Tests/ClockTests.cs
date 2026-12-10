@@ -51,5 +51,25 @@ namespace Fifini.Core.Tests
             Assert.Equal(8, clock.Advance(5f));
             Assert.Equal(0, clock.Advance(0.001f));
         }
-    }
+    
+        [Fact]
+        public void DefaultCapIsThreeStepsPerAdvance()
+        {
+            Assert.Equal(3, SimClock.DefaultMaxStepsPerAdvance);
+            Assert.Equal(SimClock.DefaultMaxStepsPerAdvance, new SimClock().MaxStepsPerAdvance);
+        }
+
+        [Fact]
+        public void SlowFrameSlowsTheSimulationInsteadOfPilingUpSteps()
+        {
+            // A 200 ms frame at 120 Hz: 3 steps, the rest of the backlog is dropped, so the next normal frame
+            // takes normal steps again (no spiral).
+            var clock = new SimClock(1f / 120f);
+            var c = new Counter();
+            clock.Register(c);
+            Assert.Equal(3, clock.Advance(0.2f));
+            Assert.True(clock.DroppedSteps >= 20);
+            Assert.InRange(clock.Advance(1f / 60f), 1, 2);
+        }
+}
 }
