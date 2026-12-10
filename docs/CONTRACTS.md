@@ -210,6 +210,14 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
     foot contact, reports goals with `GoalMouthUv`. Pause = `SimSettings.Paused` + no swipe input (Esc when not dragging).
     Static `Func<bool> AimReadyGate` (null = ready): extra condition for accepting a swipe in `Aim` (camera blend).
     Holds its flow while `BenchmarkRunner` runs. Debug text readout (top right) until the Phase 3 HUD.
+  - (G3a) `GameDirector` UI hooks (defaults keep the old behaviour): `ClickToConfirm` (left click confirms like Space),
+    `ShowDebugReadout`, `PhaseTime`, `IntroSeconds`, `TogglePause()`, `Confirm()` (Menu → StartRun, skip LevelIntro,
+    continue LevelComplete / LevelFailed / GameOver), `Quit()` (leaves play mode in the editor).
+- (G3a) Game UI: `GameHudController` (Runtime/Game/UI, needs a `UIDocument`) builds menu, level intro, HUD, result banner,
+  level end, game over and pause screens in code, styled by `UI/Game/FifiniGame.uss`; texts from `Core/Game/GameHudText`
+  (`TargetText`, `ZonePhrase`, `WindScreenAngleDegrees`, `OutcomeBanner`, `MarkFor` → `HudShotMark`). Scene step
+  Game · 1110 `UIGameSceneStep` adds it (panel settings `UI/Game/FifiniGamePanelSettings.asset`, 1920×1080 matched on
+  height) and sets the director's `AutoStart`, `ShowDebugReadout`, `ClickToConfirm` to false.
 - `GameDirectorLocator.Current` / `Set(director)` / `Clear(director)` / event `Changed`: the director registers in
   `OnEnable` and clears in `OnDisable`; HUD, cameras and feel find it here and listen to `Session` events.
 - (G2d) Cameras: `CameraRig` (`Fifini.Runtime.Stadium`, Runtime/Scene) holds the four CinemachineCameras — names
