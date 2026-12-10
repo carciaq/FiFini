@@ -64,6 +64,39 @@ namespace Fifini.Runtime.Stadium
 #endif
         }
 
+        public static bool CtrlHeld
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                var kb = Keyboard.current;
+                if (kb != null) return kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+                return Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+#else
+                return false;
+#endif
+            }
+        }
+
+        /// <summary>Mouse position in screen pixels (origin bottom-left).</summary>
+        public static Vector2 MousePosition
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                var m = Mouse.current;
+                if (m != null) return m.position.ReadValue();
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+                return Input.mousePosition;
+#else
+                return Vector2.zero;
+#endif
+            }
+        }
+
         public static bool ShiftHeld
         {
             get

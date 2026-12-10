@@ -45,6 +45,17 @@ namespace Fifini.Runtime.Stadium
         /// <summary>Raised after the active camera changed: (index, name).</summary>
         public event Action<int, string> ActiveCameraChanged;
 
+        /// <summary>True while the active camera is one the user drives (free orbit, free fly): automatic camera
+        /// switching (e.g. the set-piece director) should leave it alone.</summary>
+        public bool ActiveIsUserControlled
+        {
+            get
+            {
+                var cam = ActiveCamera;
+                return cam != null && cam.GetComponent<IUserCamera>() != null;
+            }
+        }
+
         public string GetName(int index) => cameras[index].name;
         public CinemachineCamera GetCamera(int index) => cameras[index].camera;
 
@@ -73,13 +84,21 @@ namespace Fifini.Runtime.Stadium
         {
             if (cameras.Count == 0) return;
             index = Mathf.Clamp(index, 0, cameras.Count - 1);
+
+            // A free-fly camera starts from the view the player sees now, so switching to it never jumps.
+            var target = cameras[index].camera;
+            if (index != ActiveIndex && target != null && target.TryGetComponent<FreeFlyCamera>(out var fly))
+            {
+                var view = Camera.main;
+                if (view != null) fly.StartFrom(view.transform.position, view.transform.rotation);
+            }
+
             for (int i = 0; i < cameras.Count; i++)
             {
                 var cam = cameras[i].camera;
                 if (cam == null) continue;
                 cam.Priority = i == index ? activePriority : inactivePriority;
-                var orbit = cam.GetComponent<FreeOrbitCamera>();
-                if (orbit != null) orbit.AcceptInput = i == index;
+                foreach (var user in cam.GetComponents<IUserCamera>()) user.AcceptInput = i == index;
             }
             bool changed = index != ActiveIndex;
             ActiveIndex = index;

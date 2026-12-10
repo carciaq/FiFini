@@ -607,6 +607,8 @@ namespace Fifini.Runtime.SetPieces
         static void ActivateCamera(string cameraName)
         {
             var rig = CameraRig.Instance;
+            // The user is flying or orbiting the camera by hand: don't take it away from them.
+            if (rig != null && rig.ActiveIsUserControlled) return;
             if (rig != null && !string.IsNullOrEmpty(cameraName)) rig.Activate(cameraName);
         }
 
