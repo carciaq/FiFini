@@ -137,7 +137,7 @@ namespace Fifini.Runtime.Player
                 bool useA = Mathf.Approximately(side, signA);
                 moveId = useA ? PlayerAnimatorIds.KeeperMoveDiveA : PlayerAnimatorIds.KeeperMoveDiveB;
                 state = useA ? PlayerAnimatorIds.KeeperDiveA : PlayerAnimatorIds.KeeperDiveB;
-                _lateralScale = Mathf.Clamp((Mathf.Abs(lateral) - armReach) / Mathf.Max(0.1f, hipTravel), 0.2f, 1.6f);
+                _lateralScale = Mathf.Clamp((Mathf.Abs(lateral) - armReach) / Mathf.Max(0.1f, hipTravel), 0.2f, 2.2f);
                 _forwardScale = forwardScale;
             }
             else

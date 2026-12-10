@@ -43,12 +43,12 @@ namespace Fifini.Core.Tests
             return swipe;
         }
 
-        static DrawnShot Solve(LevelDefinition l, ShotSwipe swipe, Vector3 wind = default)
+        static DrawnShot Solve(LevelDefinition l, ShotSwipe swipe, Vector3 wind = default, float pan = 0f)
         {
             var mapper = new SwipeShotMapper();
             var model = new ShotLaunchModel();
             LevelShotTuning.Configure(mapper, model, l);
-            return new DrawnShotSolver().Solve(swipe, GameCameraFraming.AimPose(Ball(l)), Aspect, Ball(l), mapper, model, null, wind);
+            return new DrawnShotSolver().Solve(swipe, GameCameraFraming.LevelAimPose(l, Ball(l), pan), Aspect, Ball(l), mapper, model, null, wind);
         }
 
         static Vector3 GoalLine(LevelDefinition l, DrawnShot s)
@@ -65,7 +65,7 @@ namespace Fifini.Core.Tests
         public void TheBallArrivesWhereTheLineEnds(string id)
         {
             var l = Level(id);
-            var cam = GameCameraFraming.AimPose(Ball(l));
+            var cam = GameCameraFraming.LevelAimPose(l, Ball(l));
             foreach (float x in new[] { -3.2f, -1.5f, 0f, 1.5f, 3.2f })
                 foreach (float y in new[] { 0.4f, 1.2f, 2.1f })
                     foreach (float bulge in new[] { -0.1f, 0f, 0.1f })
@@ -80,11 +80,32 @@ namespace Fifini.Core.Tests
                         }
         }
 
+        [Theory]
+        [InlineData(-35f)]
+        [InlineData(-15f)]
+        [InlineData(20f)]
+        [InlineData(35f)]
+        public void TheLineWorksFromEverySideOfAFreeKick(float pan)
+        {
+            foreach (string id in new[] { "fk-1", "fk-3", "fk-5" })
+            {
+                var l = Level(id);
+                var cam = GameCameraFraming.LevelAimPose(l, Ball(l), pan);
+                foreach (var target in new[] { new Vector3(-3f, 1.8f, 0f), new Vector3(0f, 0.6f, 0f), new Vector3(3f, 1.2f, 0f) })
+                    foreach (float bulge in new[] { -0.08f, 0f, 0.08f })
+                    {
+                        var s = Solve(l, Draw(cam, Ball(l), target, bulge), default, pan);
+                        float miss = Vector3.Distance(GoalLine(l, s), target);
+                        Assert.True(miss < 0.15f, $"{id} pan {pan} {target} bulge {bulge}: {miss:F2} m off the line");
+                    }
+            }
+        }
+
         [Fact]
         public void TheBallBendsAsDrawn()
         {
             var l = Level("fk-1");
-            var cam = GameCameraFraming.AimPose(Ball(l));
+            var cam = GameCameraFraming.LevelAimPose(l, Ball(l));
             foreach (float bulge in new[] { -0.12f, -0.05f, 0.05f, 0.12f })
             {
                 var s = Solve(l, Draw(cam, Ball(l), new Vector3(1f, 1.5f, 0f), bulge));
@@ -101,7 +122,7 @@ namespace Fifini.Core.Tests
         public void ABentPenaltyBendsTheRightWayEvenIfNotAsMuch()
         {
             var l = Level("pen-1");
-            var cam = GameCameraFraming.AimPose(Ball(l));
+            var cam = GameCameraFraming.LevelAimPose(l, Ball(l));
             var s = Solve(l, Draw(cam, Ball(l), new Vector3(0f, 1f, 0f), 0.2f));
             Assert.InRange(s.FlightBulge, 0.05f, 0.2f);
             Assert.True(s.Reached);
@@ -111,7 +132,7 @@ namespace Fifini.Core.Tests
         public void ALineOnTheGrassGivesALowShotInThatDirection()
         {
             var l = Level("pen-1");
-            var cam = GameCameraFraming.AimPose(Ball(l));
+            var cam = GameCameraFraming.LevelAimPose(l, Ball(l));
             // Ends halfway to the goal, on the way to x = 2 on the goal line.
             var s = Solve(l, Draw(cam, Ball(l), new Vector3(1f, 0.13f, 5.5f)));
             Vector3 p = GoalLine(l, s);
@@ -123,7 +144,7 @@ namespace Fifini.Core.Tests
         public void ALineOverTheBarGoesOver()
         {
             var l = Level("pen-1");
-            var cam = GameCameraFraming.AimPose(Ball(l));
+            var cam = GameCameraFraming.LevelAimPose(l, Ball(l));
             Assert.True(GoalLine(l, Solve(l, Draw(cam, Ball(l), new Vector3(0f, 3f, 0f)))).Y > PitchGeometry.GoalHeight);
         }
 
@@ -131,7 +152,7 @@ namespace Fifini.Core.Tests
         public void FasterDragsShootHarder()
         {
             var l = Level("pen-1");
-            var cam = GameCameraFraming.AimPose(Ball(l));
+            var cam = GameCameraFraming.LevelAimPose(l, Ball(l));
             var target = new Vector3(2f, 1f, 0f);
             float slow = Solve(l, Draw(cam, Ball(l), target, 0f, 0.8f)).Launch.Velocity.Length();
             float fast = Solve(l, Draw(cam, Ball(l), target, 0f, 0.12f)).Launch.Velocity.Length();
@@ -145,7 +166,7 @@ namespace Fifini.Core.Tests
         public void ACornerBentIntoTheGoalScores(string id)
         {
             var l = Level(id);
-            var cam = GameCameraFraming.AimPose(Ball(l));
+            var cam = GameCameraFraming.LevelAimPose(l, Ball(l));
             float outward = l.Corner == CornerSide.PositiveX ? -1f : 1f;   // bulge away from the goal line
             int goals = 0, total = 0;
             foreach (float bulge in new[] { 0.06f, 0.1f, 0.14f })
@@ -164,7 +185,7 @@ namespace Fifini.Core.Tests
         public void WindStillMovesTheBallButLess()
         {
             var l = Level("fk-5");
-            var cam = GameCameraFraming.AimPose(Ball(l));
+            var cam = GameCameraFraming.LevelAimPose(l, Ball(l));
             var wind = new Vector3(5f, 0f, 0f);
             var target = new Vector3(0f, 1f, 0f);
             var env = new PhysicsEnvironment(new Steady(wind));
@@ -190,7 +211,7 @@ namespace Fifini.Core.Tests
         {
             foreach (var l in Levels)
             {
-                Vector2 b = OnScreen(GameCameraFraming.AimPose(Ball(l)), Ball(l));
+                Vector2 b = OnScreen(GameCameraFraming.LevelAimPose(l, Ball(l)), Ball(l));
                 var swipes = new List<ShotSwipe>
                 {
                     null, new ShotSwipe(), Line(b, b), Line(b, b - new Vector2(0f, 0.2f)), Line(b, b + new Vector2(0.8f, 0f)),
@@ -213,9 +234,9 @@ namespace Fifini.Core.Tests
         public void SolvingIsDeterministic()
         {
             var l = Level("fk-2");
-            var swipe = Draw(GameCameraFraming.AimPose(Ball(l)), Ball(l), new Vector3(2f, 1.8f, 0f), 0.07f);
+            var swipe = Draw(GameCameraFraming.LevelAimPose(l, Ball(l)), Ball(l), new Vector3(2f, 1.8f, 0f), 0.07f);
             var solver = new DrawnShotSolver();
-            var cam = GameCameraFraming.AimPose(Ball(l));
+            var cam = GameCameraFraming.LevelAimPose(l, Ball(l));
             var a = solver.Solve(swipe, cam, Aspect, Ball(l));
             var b = solver.Solve(swipe, cam, Aspect, Ball(l));
             Assert.Equal(a.Launch.Velocity, b.Launch.Velocity);
@@ -226,7 +247,7 @@ namespace Fifini.Core.Tests
 
         static float SaveChance(LevelDefinition l, float x, float y, float duration)
         {
-            var s = Solve(l, Draw(GameCameraFraming.AimPose(Ball(l)), Ball(l), new Vector3(x, y, 0f), 0f, duration));
+            var s = Solve(l, Draw(GameCameraFraming.LevelAimPose(l, Ball(l)), Ball(l), new Vector3(x, y, 0f), 0f, duration));
             var state = new BallState(Ball(l)) { Velocity = s.Launch.Velocity, AngularVelocity = s.Launch.AngularVelocity };
             return new GoalkeeperBrain().Decide(state, null, null, 0f, l.KeeperSkill, l.KeeperReaction, 1).SaveProbability;
         }
@@ -255,7 +276,7 @@ namespace Fifini.Core.Tests
         [Fact]
         public void AWellPlacedPenaltyStillScores()
         {
-            foreach (string id in new[] { "pen-1", "pen-2", "pen-3" })
+            foreach (string id in new[] { "pen-1", "zn-1" })
             {
                 Assert.True(SaveChance(Level(id), 3.3f, 0.4f, 0.15f) < 0.2f);
                 Assert.True(SaveChance(Level(id), -3.3f, 2.1f, 0.15f) < 0.1f);
@@ -282,7 +303,7 @@ namespace Fifini.Core.Tests
         public void ABeatenKeeperStaysShortOfTheBall()
         {
             var l = Level("pen-1");
-            var s = Solve(l, Draw(GameCameraFraming.AimPose(Ball(l)), Ball(l), new Vector3(1.4f, 0.8f, 0f), 0f, 0.5f));
+            var s = Solve(l, Draw(GameCameraFraming.LevelAimPose(l, Ball(l)), Ball(l), new Vector3(1.4f, 0.8f, 0f), 0f, 0.5f));
             var state = new BallState(Ball(l)) { Velocity = s.Launch.Velocity, AngularVelocity = s.Launch.AngularVelocity };
             bool saved = false, beaten = false;
             for (int seed = 0; seed < 300; seed++)

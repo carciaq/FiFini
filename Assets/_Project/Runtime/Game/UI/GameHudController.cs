@@ -71,6 +71,7 @@ namespace Fifini.Runtime.Game
         readonly List<VisualElement> _tickElements = new List<VisualElement>();
         HudArrow _windArrow;
         VisualElement _windPanel;
+        Label _viewHint;
 
         // Banner
         VisualElement _bannerBox;
@@ -378,6 +379,7 @@ namespace Fifini.Runtime.Game
             _status.EnableInClassList("fh-status--lost", lost);
             SetDisplay(_status, reached || lost);
             SetText(_targetText, GameHudText.TargetText(level));
+            SetDisplay(_viewHint, phase == GamePhase.Aim && level.Type == SetPieceType.FreeKick);
 
             bool windy = level.WindSpeed >= GameHudText.CalmWindSpeed;
             float angle = GameHudText.WindScreenAngleDegrees(level);
@@ -526,8 +528,8 @@ namespace Fifini.Runtime.Game
             left.Add(hearts);
             _hud.Root.Add(left);
 
-            var centre = Make<VisualElement>("fh-hud-centre");
-            var panel = Make<VisualElement>("fh-panel", "fh-hud-centre-panel");
+            var centre = Make<VisualElement>("fh-hud-level");
+            var panel = Make<VisualElement>("fh-panel", "fh-hud-level-panel");
             _levelLine = Text("", "fh-level-line");
             _shotLine = Text("", "fh-shot-line");
             _ticks = Make<VisualElement>("fh-ticks");
@@ -558,6 +560,8 @@ namespace Fifini.Runtime.Game
             _hud.Root.Add(_windPanel);
 
             _hud.Root.Add(Text("Esc  Pause", "fh-esc"));
+            _viewHint = Text("A / D or drag beside the ball  -  move the view", "fh-esc", "fh-view-hint");
+            _hud.Root.Add(_viewHint);
         }
 
         void BuildBanner()

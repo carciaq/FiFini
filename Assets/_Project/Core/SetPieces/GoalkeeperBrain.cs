@@ -26,7 +26,8 @@ namespace Fifini.Core.SetPieces
     {
         public GoalCrossing Crossing;
         public KeeperAction Action;
-        /// <summary>Seconds after contact when the keeper starts moving (= reaction delay).</summary>
+        /// <summary>Seconds after contact when the keeper starts his dive or jump: the reaction delay, or later when the
+        /// ball takes longer than the dive (he waits, so his hands arrive with the ball and not before it).</summary>
         public float StartDelay;
         /// <summary>Duration of the dive/jump from its start to the hands reaching <see cref="Intercept"/>, s.</summary>
         public float MoveDuration;
@@ -91,6 +92,20 @@ namespace Fifini.Core.SetPieces
         /// this many times.</summary>
         public float HighDiveFactor = 1.8f;
 
+        /// <summary>Side steps before the dive when the ball takes long enough (free kicks): speed, m/s, and most ground
+        /// covered, m. Added to the reach.</summary>
+        public float StepSpeed = 2.5f, MaxStepReach = 0.6f;
+
+        /// <summary><see cref="HighDiveFactor"/> once the keeper has had <see cref="SetTime"/> s to spare to get set under
+        /// the ball.</summary>
+        public float SetHighDiveFactor = 1.3f, SetTime = 0.3f;
+
+        /// <summary>Time from deciding to catch a ball close to him to having the hands there, s.</summary>
+        public float CatchTime = 0.35f;
+
+        /// <summary>Reaction to a ball that changes direction off the wall, s (<see cref="Decide"/> again from there).</summary>
+        public float DeflectionReaction = 0.12f;
+
         /// <summary>How far short of the ball the hands stay when the keeper is beaten by a ball in his reach, m.</summary>
         public float BeatenShortfall = 0.45f;
 
@@ -154,7 +169,7 @@ namespace Fifini.Core.SetPieces
         /// </summary>
         /// <param name="ballAfterContact">Ball state right after the kick.</param>
         /// <param name="skill">0 = never saves, 1 = saves everything reachable (<see cref="SetPieceConfig.GoalkeeperSkill"/>).</param>
-        /// <param name="reactionDelay">Seconds before the keeper moves (<see cref="SetPieceConfig.GoalkeeperReaction"/>).</param>
+        /// <param name="reactionDelay">Shortest time before the keeper moves, s (<see cref="SetPieceConfig.GoalkeeperReaction"/>).</param>
         /// <param name="seed">Seed of the save roll: same inputs + same seed = same decision.</param>
         public KeeperDecision Decide(BallState ballAfterContact, BallParams p, PhysicsEnvironment env, float startTime,
                                      float skill, float reactionDelay, int seed, float dt = 1f / 120f)
@@ -179,6 +194,8 @@ namespace Fifini.Core.SetPieces
 
             // Reach available at the crossing time: standing reach + dive progress after the reaction delay.
             float moveTime = MathF.Max(0f, d.Crossing.Time - d.StartDelay);
+            float spare = MathF.Max(0f, moveTime - DiveTime);   // time left before he has to dive
+            float steps = MathF.Min(MaxStepReach, spare * StepSpeed);
             float progress = DiveTime > 0f ? System.Math.Clamp(moveTime / DiveTime, 0f, 1f) : 1f;
             Vector3 centre = new Vector3(HomeX, CentreHeight, LineZ);
             Vector3 toBall = new Vector3(c.X, c.Y, LineZ) - centre;
@@ -189,7 +206,7 @@ namespace Fifini.Core.SetPieces
                 // A jump lifts the hands up to JumpReachHeight; the lateral part is the standing reach.
                 float lift = (JumpReachHeight - (CentreHeight + StandingReach)) * progress;
                 float vertical = MathF.Max(0f, c.Y - (CentreHeight + lift));
-                needed = new Vector2(dx, vertical).Length();
+                needed = new Vector2(MathF.Max(0f, MathF.Abs(dx) - steps), vertical).Length();
                 available = StandingReach;
             }
             else if (d.Action == KeeperAction.Stay)
@@ -200,14 +217,16 @@ namespace Fifini.Core.SetPieces
             }
             else
             {
-                needed = new Vector2(dx, c.Y > CentreHeight ? (c.Y - CentreHeight) * HighDiveFactor : c.Y - CentreHeight).Length();
-                available = StandingReach + DiveReach * progress;
+                float set = SetTime > 0f ? System.Math.Clamp(spare / SetTime, 0f, 1f) : 1f;
+                float high = HighDiveFactor + (SetHighDiveFactor - HighDiveFactor) * set;
+                needed = new Vector2(dx, c.Y > CentreHeight ? (c.Y - CentreHeight) * high : c.Y - CentreHeight).Length();
+                available = StandingReach + DiveReach * progress + steps;
             }
 
             d.Difficulty = available > 1e-4f ? needed / available : float.PositiveInfinity;
             d.Reachable = d.Difficulty <= 1f;
-            d.MoveDuration = d.Action == KeeperAction.Stay ? MathF.Min(0.25f, moveTime)
-                                                           : MathF.Max(0.05f, MathF.Min(DiveTime, moveTime));
+            d.MoveDuration = MathF.Max(0.05f, MathF.Min(d.Action == KeeperAction.Stay ? CatchTime : DiveTime, moveTime));
+            if (moveTime > d.MoveDuration) d.StartDelay = d.Crossing.Time - d.MoveDuration;
             // Hands go to the ball, or as far toward it as the reach allows.
             float distance = toBall.Length();
             Vector3 dir = distance > 1e-4f ? toBall / distance : Vector3.Zero;
@@ -221,6 +240,21 @@ namespace Fifini.Core.SetPieces
                 if (!d.WillSave) d.Intercept = centre + dir * MathF.Max(0f, distance - BeatenShortfall);
             }
             return d;
+        }
+
+        /// <summary>
+        /// The ball came off the wall: if the keeper has not started his dive yet, he plans again for the new path with
+        /// <see cref="DeflectionReaction"/>. <paramref name="elapsed"/> = seconds since contact; the new
+        /// <see cref="KeeperDecision.StartDelay"/> still counts from contact. Returns false (plan unchanged) if he is
+        /// already committed.
+        /// </summary>
+        public bool ReactToDeflection(ref KeeperDecision decision, BallState ball, BallParams p, PhysicsEnvironment env,
+                                      float time, float elapsed, float skill, int seed, float dt = 1f / 120f)
+        {
+            if (decision.Crossing.Crosses && elapsed >= decision.StartDelay) return false;
+            decision = Decide(ball, p, env, time, skill, DeflectionReaction, seed, dt);
+            decision.StartDelay += elapsed;
+            return true;
         }
 
         /// <summary>

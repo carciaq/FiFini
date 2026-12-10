@@ -106,7 +106,9 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   DiveRight, Jump }`, `ShotOutcomeTracker`, `ShotPlanner`.
   - `GoalkeeperBrain.SaveChance(skill, difficulty)` = skill^k: easy balls (near him or slow) are saved by almost any keeper,
     skill decides the ones at the edge of his reach. 0 = never saves, 1 = saves everything reachable. When he is beaten by
-    a ball in reach, `KeeperDecision.Intercept` stays short of it (`BeatenShortfall`).
+    a ball in reach, `KeeperDecision.Intercept` stays short of it (`BeatenShortfall`). `StartDelay` is at least the reaction
+    but later for slow or far balls, so the hands arrive with the ball; spare time is used for side steps (`StepSpeed`).
+    `ReactToDeflection(ref decision, ball, …)` plans again when the ball comes off the wall, unless he is already diving.
   - (G2c) `ShotOutcomeTracker.CrossedGoalLine` / `GoalLinePoint` (ball centre where it last crossed z = 0 toward the
     goal, interpolated between steps) and static `TryCrossPlaneZ(prev, cur, planeZ, out point)`. The game turns a goal's
     `GoalLinePoint` into `ShotResult.GoalMouthUv` with `GoalZone.ToGoalMouthUv`.
@@ -179,8 +181,8 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   (runtime layout, jumping with `FreeKickWall.JumpProfile` from 0.05 s after contact; a touch = blocked) and
   `GoalkeeperBrain.Decide` (reaction, dive reach/time, skill), each goal past the wall weighted by 1 − `SaveProbability`
   (expected value, no seed). `ZoneShare` = what the level target needs. The goal frame is not modelled. The catalog's
-  bands are asserted in `Core.Tests/GameLevelPlayabilityTests.cs` (target share ≥ 4% × 0.2^(i/(n−1)), at most 1.3× easier
-  than the level before, last 4 harder than first 4, penalties ≤ 45%, corners ≥ 2%, zones ≥ 0.8%).
+  bands are asserted in `Core.Tests/GameLevelPlayabilityTests.cs` (target share ≥ 4% × 0.09^(i/(n−1)), at most 1.3× easier
+  than the level before, last 4 harder than first 4, penalties ≤ 45%, corners ≥ 1.8%, zones ≥ 0.5%).
 - (G3c) `LevelCatalog` zone helpers: `TopCornerPositiveX`, `TopCornerNegativeX`, `NearPostHalfPositiveX`, `UpperBand`
   (v ≥ 0.45), `HighSideNegativeX` (u ≤ 0.5, v ≥ 0.3).
 - Game cameras (G2d), pure math: `GameCameraFraming` (`AimAxis(ball)`, `WideFactor(ball)`, `AimPose(ball, settings, bounds)`,
@@ -188,7 +190,10 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   `GoalCentre`), `GameCameraPose { Position, Forward, LookPoint, VerticalFov; LookingAt(...) }`,
   `GameCameraBounds { MinX..MaxZ; ForStadium(sideClearance, endClearance, …), Default, Contains, Clamp }`,
   `GameCameraSettings` (tunables, defaults = shipped values). The aim camera sits on the goal-centre → ball line behind the
-  ball, so its flattened forward equals `ShotContext.BehindBall(ball).AimForward`.
+  ball, so its flattened forward equals `ShotContext.BehindBall(ball).AimForward`. Free kicks use
+  `FreeKickAimPose(ball, panDegrees)`: high enough to see the whole goal over the wall, swung up to 35° around the ball
+  (`LevelAimPose(level, ball, pan)` picks the right one). `GameCameraDirector` moves it with A / D, the arrow keys or a drag
+  beside the ball, never while a line is drawn; the side is kept between the shots of a level.
 
 ### Diagnostics (D) — `Fifini.Core.Diagnostics`
 - `SimSystem` enum, `SystemTimings` (per-system ms per frame), `BenchmarkSchedule` / `BenchmarkSegment`,

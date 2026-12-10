@@ -223,18 +223,18 @@
     min-width: 200px;
 }
 
-.fh-hud-centre {
+/* Level information: bottom left, so nothing covers the goal (upper middle of the screen). */
+.fh-hud-level {
     position: absolute;
-    left: 0;
-    right: 0;
-    top: 24px;
-    align-items: center;
+    left: 32px;
+    bottom: 76px;
+    align-items: flex-start;
 }
 
-.fh-hud-centre-panel {
+.fh-hud-level-panel {
     align-items: center;
-    min-width: 420px;
-    max-width: 900px;
+    min-width: 320px;
+    max-width: 400px;
 }
 
 .fh-hud-right {
@@ -294,7 +294,8 @@
 }
 
 .fh-level-line {
-    font-size: 24px;
+    font-size: 22px;
+    white-space: normal;
     -unity-font-style: bold;
     -unity-text-align: middle-center;
 }
@@ -415,6 +416,11 @@
     background-color: rgba(10, 14, 21, 0.55);
     border-radius: 8px;
     padding: 6px 12px 6px 12px;
+}
+
+.fh-view-hint {
+    left: auto;
+    right: 32px;
 }
 
 /* ---------- result banner ---------- */
