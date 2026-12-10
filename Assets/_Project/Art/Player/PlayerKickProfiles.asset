@@ -15,33 +15,33 @@ MonoBehaviour:
   penalty:
     name: Penalty
     duration: 1.5000001
-    contactTime: 0.478
+    contactTime: 0.48351648
     contactPoint: {x: 0.777, y: 0.107, z: 1.866}
     plantFoot: {x: 0.552, y: 0.104, z: 2.031}
     rootAtContact: {x: 0.48, y: 0, z: 1.849}
     plantLeadTime: 0.15
     rightFooted: 1
-    detected: 0
+    detected: 1
   instepStrike:
     name: Instep strike
     duration: 1.3000001
-    contactTime: 0.308
+    contactTime: 0.30379748
     contactPoint: {x: 0.066, y: 0.164, z: 1.435}
     plantFoot: {x: -0.055, y: 0.099, z: 1.454}
     rootAtContact: {x: -0.147, y: 0, z: 1.273}
     plantLeadTime: 0.13
     rightFooted: 1
-    detected: 0
+    detected: 1
   sidePass:
     name: Side-foot pass
     duration: 1.6000001
-    contactTime: 0.26
+    contactTime: 0.25773194
     contactPoint: {x: 0.014, y: 0.189, z: 0.057}
     plantFoot: {x: -0.187, y: 0.087, z: 0.295}
     rootAtContact: {x: -0.181, y: 0, z: 0.215}
     plantLeadTime: 0.2
     rightFooted: 1
-    detected: 0
+    detected: 1
   jogSpeed: 2.59
   diagonalAngle: 45
   diveReachTime: 1
