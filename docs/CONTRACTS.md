@@ -104,6 +104,9 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
 - C2 logic (stable since stage C): `SetPieceRules` (legal zones, snapping), `FreeKickWall` (9.15 m wall),
   `SetPieceSequence : ISimulated` (the phase machine), `GoalkeeperBrain` / `KeeperAction { Stay, DiveLeft,
   DiveRight, Jump }`, `ShotOutcomeTracker`, `ShotPlanner`.
+  - (G2c) `ShotOutcomeTracker.CrossedGoalLine` / `GoalLinePoint` (ball centre where it last crossed z = 0 toward the
+    goal, interpolated between steps) and static `TryCrossPlaneZ(prev, cur, planeZ, out point)`. The game turns a goal's
+    `GoalLinePoint` into `ShotResult.GoalMouthUv` with `GoalZone.ToGoalMouthUv`.
 
 ### Player — `Fifini.Core.Player` (C1)
 - Pure math behind the player: `KickClipProfile`, `KickApproachPlanner` / `ApproachPath` / `KickPlan`,
@@ -150,6 +153,19 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   `Chord`, `PathLength`), `ShotIntent { Direction, Power 0..1, Curve −1..1 (+ = kicker's right), Lift 0..1; Clamped() }`,
   `ShotContext { BallPosition, AimForward, ScreenRight; BehindBall(pos) }`, `ShotLaunch { Velocity, AngularVelocity }`,
   `IShotMapper.Map(swipe, context) → ShotIntent`, `IShotLaunchModel.ToLaunch(intent, context, ball) → ShotLaunch` (G2a).
+- (G2c) `LevelShotTuning`: `For(level) → ShotTuning` (mapper/launch tunables: `MaxAimAngleDegrees`, `AimSensitivity`,
+  speeds, launch angles, `MaxSideSpin`, `MaxTopSpin`, `MaxSpinRatio`; `ShotTuning.Defaults` = G2a's, `ApplyTo(mapper, launch)`),
+  `Configure(mapper, launch, level)`, `ApplySetPiece(SetPieceConfig, level)`, `ApplyWind(WindSettings, level)`,
+  `BallCentre(level, r)`, `TryGoalLineCrossing(launch, start, ball, env, out point)`, `InsideGoalMouth(uv)` and
+  `Sweep(level, tuning, …) → ShotSweepResult { Total, Goals, ZoneGoals, GoalShare, ZoneShare }` (headless playability
+  check). Aim range = 40° × 11 m / distance (min 12°, sensitivity scaled with it); corners also get more side spin
+  (90 rad/s, spin ratio 0.6) and a 20° top launch angle. Penalties keep the G2a defaults.
+- Game cameras (G2d), pure math: `GameCameraFraming` (`AimAxis(ball)`, `WideFactor(ball)`, `AimPose(ball, settings, bounds)`,
+  `FlightPose(ball, axis, …)`, `GoalPose(goalMouthUv, …)`, `OverviewPose(time, …)`, `ViewportPoint`, `IsInView`, `HorizontalFov`,
+  `GoalCentre`), `GameCameraPose { Position, Forward, LookPoint, VerticalFov; LookingAt(...) }`,
+  `GameCameraBounds { MinX..MaxZ; ForStadium(sideClearance, endClearance, …), Default, Contains, Clamp }`,
+  `GameCameraSettings` (tunables, defaults = shipped values). The aim camera sits on the goal-centre → ball line behind the
+  ball, so its flattened forward equals `ShotContext.BehindBall(ball).AimForward`.
 
 ### Diagnostics (D) — `Fifini.Core.Diagnostics`
 - `SimSystem` enum, `SystemTimings` (per-system ms per frame), `BenchmarkSchedule` / `BenchmarkSegment`,
@@ -176,13 +192,33 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   wall's collision capsules).
 - `SetPieceActorFinder.FindBest<T>` picks the highest `Priority`; C2's mannequins (`IPlaceholderActor`, priority 0)
   hide when a real actor exists. C1's `KickSequence`, `GoalkeeperController` and `PlayerWall` use priority 10.
-- `SetPieceDirector.Instance`: `Kick()`, `ResetToSetup()`, `ResolveActors()`. Driven by keyboard (`SetPieceInput`)
-  until G2c's `GameDirector` replaces the flow. (G1a) No UI hooks, no replay: after the result it resets to setup.
+- (G2c) `SetPieceDirector` is the game's shot engine (no input, no cameras, no overlays; `SetPieceInput` was deleted):
+  reads the set piece from `SimSettings.SetPiece`; `PrepareShot()` (instant reset: ball at rest on the kick spot, wall
+  laid out, actors posed), `PlayShot(ShotLaunch)` (run-up, ball kicked with that velocity/spin at foot contact, keeper,
+  wall jump, outcome), events `RunUpStarted(t)`, `BallLaunched(t)`, `ShotDecided(outcome)`, `Tracker`, `ShotInProgress`,
+  `AutoReset` (false under the game). Kept for the benchmark: `Instance`, `Kick()` (solver shot at `GoalTarget`),
+  `ResetToSetup()` (= `PrepareShot()`), `ResolveActors()`, `KickerTransform`, `KeeperTransform`.
+  Camera control belongs to G2d's `GameCameraDirector` (Overview / Aim / Flight / Goal per `GamePhase`).
 
 ### Game (G) — `Fifini.Runtime.Game`
 - `IGameDirector { Session; Paused; StartRun(); ReturnToMenu() }` (G2c implements `GameDirector`).
+  - (G2c) `GameDirector` (`Runtime/Game/GameDirector.cs`): owns a `GameSession` (`Rules` gives the concrete type),
+    applies each level (`LevelShotTuning`), places the ball on entering `LevelIntro` and every `Aim`, takes
+    `SwipeShotInput.SwipeCompleted` in `Aim`, reports `SetShotPhase(RunUp)` at the swipe and `SetShotPhase(Flight)` at
+    foot contact, reports goals with `GoalMouthUv`. Pause = `SimSettings.Paused` + no swipe input (Esc when not dragging).
+    Static `Func<bool> AimReadyGate` (null = ready): extra condition for accepting a swipe in `Aim` (camera blend).
+    Holds its flow while `BenchmarkRunner` runs. Debug text readout (top right) until the Phase 3 HUD.
 - `GameDirectorLocator.Current` / `Set(director)` / `Clear(director)` / event `Changed`: the director registers in
   `OnEnable` and clears in `OnDisable`; HUD, cameras and feel find it here and listen to `Session` events.
+- (G2d) Cameras: `CameraRig` (`Fifini.Runtime.Stadium`, Runtime/Scene) holds the four CinemachineCameras — names
+  `CameraRig.Overview`, `Aim`, `Flight`, `Goal` — and the `CinemachineBrain` on the main camera (which stays `Camera.main`);
+  `Get(name)`, `Activate(name)`, `Activate(name, CinemachineBlendDefinition)` (sets the brain's default blend, then switches),
+  `ActiveName`, `ActiveCameraChanged`, `Brain`. `GameCameraDirector` (Runtime/Game/Cameras, `Fifini.Runtime.Game`) is the only
+  thing that switches and places them, from `IGameSession.PhaseChanged` / `ShotResolved`: Menu, LevelIntro, LevelComplete,
+  LevelFailed, GameOver → Overview; Aim, RunUp → Aim (static, re-framed for the level's ball position each time Aim starts);
+  Flight → Flight; Result → Goal on a goal, otherwise Flight. Blends: Overview → Aim 0.6 s, Aim → Flight 0.45 s, → Goal
+  0.5 s, → Overview 1.0 s (ease in/out); next shot → Aim is a cut. `GameCameraDirector.Instance.AimSettled` is true once the
+  aim camera is live and still (the director may gate swipe input on it). Set-piece code no longer switches cameras.
 
 ### Diagnostics (D) — `Fifini.Runtime.Diagnostics`
 - `DebugToggles.TestInputs` (gate for developer-only keys: on in the editor, off in builds unless `-fifiniDebug`;
@@ -203,11 +239,16 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
 - Each workstream adds its own steps in its own folder, inside its reserved `Order` range:
   0–99 core · 100–199 B4 · 200–299 B1 · 300–399 B2 · 400–499 B3 · 500–599 B5 · 600–699 B6 ·
   700–799 C1 · 800–899 C2 · 900–999 C3 · 1000–1099 D · 1100–1199 Game.
+- (G2c) Game · 1100 (`Editor/Game/GameSceneStep`): a "Game" object under Simulation with `SwipeShotInput` (ball, main
+  camera) and `GameDirector` (ball, set-piece director, swipe input); the C2 · 800 set-piece director gets `AutoReset` off.
 - (G1a) Removed steps: B5 · 500 Shading (mode switch, wireframe overlay), B6 · 600 UI (control panel, timeline, HUD, replay
   controller), C3 · 950 Focus (focus director, info cards, focus cameras). The B2 ball step no longer adds
-  `BallTestKick`, the C1 player step no longer adds `PlayerTestInput`, and the B4 camera rig has three cameras
-  (Broadcast, Pitch-side, Behind goal) without the free-orbit / free-fly cameras or the 1–9 / C keys. The ranges
-  500–599, 600–699 and 900–999 are free.
+  `BallTestKick`, the C1 player step no longer adds `PlayerTestInput`, and the free-orbit / free-fly cameras and the
+  1–9 / C keys are gone. The ranges 500–599, 600–699 and 900–999 are free.
+- (G2d) B4 · 150 `CameraRigBuildStep` builds the game camera rig: CinemachineBrain on the main camera (default blend
+  ease in/out 0.45 s), `Camera Rig` with `CameraRig` + `GameCameraDirector` and four component-less CinemachineCameras
+  `CM Overview`, `CM Aim`, `CM Flight`, `CM Goal` (the director sets their transforms and FOV). The Broadcast /
+  Pitch-side / Behind-goal cameras and `CameraFocusPoint` were removed.
 - `SceneBuildContext`: root transforms (`Simulation`, `Environment`, `Lighting`, `Pitch`, `Goal`, `Props`,
   `Characters`, `Cameras`, `UI`) and a registry (`Register/Get` with keys from `SceneKeys`).
 
@@ -226,7 +267,7 @@ this table while the phase runs. New game folders:
 | Area | Folders |
 |---|---|
 | Game Core | `Core/Game` — `Shot*` files: G2a · `Game*`, `Level*` files: G2b (G3c: level data) · contracts: G0 |
-| Game Runtime | `Runtime/Game` — `Input/` G2a · `GameDirector.cs` G2c · `Cameras/` G2d · `UI/` G3a · `Feel/` G3b · `Zones/` G3c · `IGameDirector.cs`: G0 |
+| Game Runtime | `Runtime/Game` — `Input/` G2a · `GameDirector.cs` G2c · `Cameras/` G2d (+ `Runtime/Scene/CameraRig.cs`, `Editor/Scene/CameraRigBuildStep.cs`, `Core/Game/GameCamera*.cs`) · `UI/` G3a · `Feel/` G3b · `Zones/` G3c · `IGameDirector.cs`: G0 |
 | Game Editor | `Editor/Game` (scene steps, order range **1100–1199**) |
 | Game UI | `Assets/_Project/UI/Game` |
 | Game tests | `Core.Tests/Game*Tests.cs`, `Tests/EditMode/Game/` |
