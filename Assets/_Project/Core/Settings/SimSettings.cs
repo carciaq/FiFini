@@ -34,9 +34,6 @@ namespace Fifini.Core.Settings
         // Rendering
         public SimQuality Quality = SimQuality.High;
 
-        /// <summary>Grass blades per m² near the camera.</summary>
-        public float GrassDensity = 600f;
-
         public SimSettings()
         {
             Physics = new PhysicsEnvironment(new NoiseWindField(Wind));

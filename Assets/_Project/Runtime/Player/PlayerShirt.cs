@@ -16,9 +16,6 @@ namespace Fifini.Runtime.Player
         public static readonly int SpeedId = Shader.PropertyToID("_ShirtSpeed");
         public static readonly int RippleScaleId = Shader.PropertyToID("_ShirtRippleScale");
 
-        /// <summary>Global switch for the ripple (1 = on). Kept for the old developer test key.</summary>
-        public static bool RippleEnabled = true;
-
         [SerializeField] Renderer shirtRenderer;
         [Tooltip("Smoothing time of the speed fed to the shader, s.")]
         [SerializeField] float smoothingTime = 0.2f;
@@ -46,7 +43,7 @@ namespace Fifini.Runtime.Player
             float time = host != null && host.Clock != null ? host.Clock.Time : Time.time;
             _motion.SmoothingTime = smoothingTime;
             float speed = _motion.Update(transform.position.ToNumerics(), time);
-            float scale = RippleEnabled ? 1f : 0f;
+            const float scale = 1f;
             // Only touch the renderer when the value visibly changes.
             if (Mathf.Abs(speed - _sentSpeed) < 0.02f && scale == _sentScale) return;
             _block ??= new MaterialPropertyBlock();
@@ -56,16 +53,6 @@ namespace Fifini.Runtime.Player
             shirtRenderer.SetPropertyBlock(_block);
             _sentSpeed = speed;
             _sentScale = scale;
-        }
-
-        /// <summary>
-        /// Toggles the shirt ripple on every player. Only used by the developer test key (PlayerTestInput, removed by
-        /// the demo cleanup); delete together with it.
-        /// </summary>
-        public static string CycleAll()
-        {
-            RippleEnabled = !RippleEnabled;
-            return RippleEnabled ? "skinned + ripple" : "skinned (no ripple)";
         }
     }
 }
