@@ -56,6 +56,17 @@ namespace Fifini.Runtime.Cloth
                                                  settings, environment);
         }
 
+        /// <summary>
+        /// A light flag never comes fully to rest (it keeps twitching a few cm/s even in calm air), so it may sleep below
+        /// 8 cm/s, but only while the wind at the flag is below 0.75 m/s; it wakes when the wind changes by 0.5 m/s.
+        /// In any visible wind it keeps waving.
+        /// </summary>
+        protected override void ConfigureSleep(ClothSystem cloth)
+        {
+            cloth.SleepSpeedThreshold = 0.08f;
+            cloth.SleepMaxWindSpeed = 0.75f;
+        }
+
         protected override void BeforeStep(float dt, float time)
         {
             // Keep the pole collider on the transform (the pole may be moved in the editor or by a set piece).

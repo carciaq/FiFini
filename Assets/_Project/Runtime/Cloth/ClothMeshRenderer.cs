@@ -8,7 +8,8 @@ namespace Fifini.Runtime.Cloth
     /// Writes a <see cref="ClothComponent"/>'s particles into a dynamic <see cref="Mesh"/> every frame.
     /// The mesh is double-sided by geometry: every particle has a front and a back vertex (opposite normals,
     /// reversed triangles), so it lights correctly from both sides with any shader, including URP Lit with back-face
-    /// culling. Vertices are written in the local space of this transform.
+    /// culling. Vertices are written in the local space of this transform. The mesh is re-uploaded only when the cloth's
+    /// <see cref="ClothSystem.StateVersion"/> or this transform changed (a sleeping net costs nothing per frame).
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
@@ -28,6 +29,8 @@ namespace Fifini.Runtime.Cloth
         Vector3[] _vertices;
         Vector3[] _normals;
         int _particles;
+        int _uploadedVersion = int.MinValue;
+        Matrix4x4 _uploadedMatrix;
 
         public Mesh Mesh => _mesh;
         public ClothComponent Source { get => source; set { Unhook(); source = value; Hook(); } }
@@ -100,7 +103,10 @@ namespace Fifini.Runtime.Cloth
                 tris[o] = src[t] + _particles; tris[o + 1] = src[t + 2] + _particles; tris[o + 2] = src[t + 1] + _particles;
             }
 
+            cloth.EnsureNormals();
             WriteVertices();
+            _uploadedVersion = cloth.StateVersion;
+            _uploadedMatrix = transform.worldToLocalMatrix;
             _mesh.vertices = _vertices;
             _mesh.normals = _normals;
             _mesh.uv = uvs;
@@ -114,7 +120,13 @@ namespace Fifini.Runtime.Cloth
             if (_cloth == null || _mesh == null) return;
             if (source != null && source.Cloth != _cloth) { Build(source.Cloth); return; }
             if (_cloth.ParticleCount != _particles) { Build(_cloth); return; }
+            // Nothing moved (sleeping cloth, paused clock, no step this frame): keep the uploaded mesh.
+            Matrix4x4 toLocal = transform.worldToLocalMatrix;
+            if (_cloth.StateVersion == _uploadedVersion && toLocal == _uploadedMatrix) return;
+            _cloth.EnsureNormals(); // normals once per rendered frame (the cloth does not compute them every step)
             WriteVertices();
+            _uploadedVersion = _cloth.StateVersion;
+            _uploadedMatrix = toLocal;
             _mesh.SetVertices(_vertices);
             _mesh.SetNormals(_normals);
             _mesh.RecalculateBounds();

@@ -3,7 +3,6 @@ using Fifini.Core.Cloth;
 using Fifini.Core.Physics;
 using Fifini.Core.Settings;
 using Fifini.Core.Time;
-using Fifini.Runtime.Replay;
 using UnityEngine;
 using NVector3 = System.Numerics.Vector3;
 using NMatrix = System.Numerics.Matrix4x4;
@@ -11,13 +10,13 @@ using NMatrix = System.Numerics.Matrix4x4;
 namespace Fifini.Runtime.Cloth
 {
     /// <summary>Which <see cref="SimSettings"/> cloth preset a component reads every step.</summary>
-    public enum ClothPresetSlot { Flag, Net, Shirt }
+    public enum ClothPresetSlot { Flag, Net }
 
     /// <summary>
     /// Owns a Core <see cref="ClothSystem"/> and steps it through the <see cref="SimulationHost"/> clock.
     /// Subclasses build the cloth in the component's local space (<see cref="CreateCloth"/>); the base class moves it
     /// to world space, registers it for stepping and replay, and every step assigns the current preset from
-    /// <see cref="SimSettings"/> (Flag / Net / Shirt) and the shared <see cref="PhysicsEnvironment"/>, so UI changes
+    /// <see cref="SimSettings"/> (Flag / Net) and the shared <see cref="PhysicsEnvironment"/>, so UI changes
     /// apply immediately. Pinned particles follow the transform when it moves.
     ///
     /// In edit mode the cloth is built (not simulated) so the rest shape shows in the Scene view.
@@ -37,6 +36,17 @@ namespace Fifini.Runtime.Cloth
 
         [Tooltip("Unique id for the replay recorder.")]
         [SerializeField] protected string replayId = "cloth";
+
+        [Tooltip("Let the cloth sleep (skip its simulation) while it is at rest and nothing near it moves. It wakes " +
+                 "before a ball reaches it, when its pins move or when the wind changes (ClothSystem.AllowSleep).")]
+        [SerializeField] protected bool allowSleep = true;
+
+        /// <summary>Sleeping on/off for this cloth (applied to <see cref="Cloth"/> immediately and on every rebuild).</summary>
+        public bool AllowSleep
+        {
+            get => allowSleep;
+            set { allowSleep = value; if (Cloth != null) Cloth.AllowSleep = value; }
+        }
 
         public ClothSystem Cloth { get; private set; }
         public ClothPresetSlot Preset => preset;
@@ -60,6 +70,9 @@ namespace Fifini.Runtime.Cloth
 
         /// <summary>Builds the cloth in the component's local space (metres, Y up).</summary>
         protected abstract ClothSystem CreateCloth(ClothSettings settings, PhysicsEnvironment environment);
+
+        /// <summary>Called on every rebuild: subclasses tune the sleep thresholds (see ClothSystem.AllowSleep).</summary>
+        protected virtual void ConfigureSleep(ClothSystem cloth) { }
 
         /// <summary>Called before every simulation step (move colliders, etc.).</summary>
         protected virtual void BeforeStep(float dt, float time) { }
@@ -155,7 +168,9 @@ namespace Fifini.Runtime.Cloth
             var env = _host != null && _host.Settings != null ? _host.Settings.Physics : new PhysicsEnvironment();
             var cloth = CreateCloth(settings, env);
             if (cloth == null) return;
-            cloth.RecomputeNormalsEachStep = false; // once per frame, in OnHostAdvanced
+            cloth.RecomputeNormalsEachStep = false; // once per rendered frame (OnHostAdvanced / ClothMeshRenderer)
+            cloth.AllowSleep = allowSleep && Application.isPlaying;
+            ConfigureSleep(cloth);
             Matrix4x4 m = RigidMatrix();
             cloth.ApplyRigidTransform(ToNumerics(m));
             Cloth = cloth;
@@ -184,16 +199,17 @@ namespace Fifini.Runtime.Cloth
                 cloth.Environment = settings.Physics;
                 // Stage D: the quality preset scales the solver iterations (the user's preset value is kept).
                 var q = SimQualityPreset.Shared(settings.Quality);
-                cloth.IterationScale = preset == ClothPresetSlot.Shirt ? q.ShirtIterationScale : q.ClothIterationScale;
+                cloth.IterationScale = q.ClothIterationScale;
             }
             if (pinsFollowTransform) FollowTransform();
             BeforeStep(dt, time);
             cloth.Step(dt, time);
         }
 
+        // Normals once per rendered frame, and only if a step actually moved the cloth (not while it sleeps).
         void OnHostAdvanced(int steps)
         {
-            if (steps > 0) Cloth?.RecomputeNormals();
+            if (steps > 0) Cloth?.EnsureNormals();
         }
 
         void FollowTransform()
@@ -217,7 +233,6 @@ namespace Fifini.Runtime.Cloth
             switch (preset)
             {
                 case ClothPresetSlot.Net: return ClothPresets.GoalNet();
-                case ClothPresetSlot.Shirt: return ClothPresets.CottonShirt();
                 default: return ClothPresets.NylonFlag();
             }
         }
@@ -227,7 +242,6 @@ namespace Fifini.Runtime.Cloth
             switch (preset)
             {
                 case ClothPresetSlot.Net: return s.Net;
-                case ClothPresetSlot.Shirt: return s.Shirt;
                 default: return s.Flag;
             }
         }
@@ -264,19 +278,17 @@ namespace Fifini.Runtime.Cloth
             if (isActiveAndEnabled) Rebuild();
         }
 
-        /// <summary>Override to false for cloth whose resolution does not depend on the quality (e.g. the shirt).</summary>
+        /// <summary>Override to false for cloth whose resolution does not depend on the quality.</summary>
         protected virtual bool ResolutionFollowsQuality => true;
 
         /// <summary>
-        /// Stage D: the quality changed since the cloth was built, so rebuild it at the new resolution. Never while a
-        /// replay plays (the rebuilt cloth no longer matches the recording; the recorder starts a new one afterwards).
+        /// Stage D: the quality changed since the cloth was built, so rebuild it at the new resolution (the cloth always
+        /// simulates live; the replay controller was removed on scoreHero).
         /// </summary>
         bool QualityResolutionChanged()
         {
             if (!ResolutionFollowsQuality || _host == null || _host.Settings == null || Cloth == null) return false;
-            if (_host.Settings.Quality == _builtQuality) return false;
-            var replay = ReplayController.Instance;
-            return replay == null || !replay.InReplay;
+            return _host.Settings.Quality != _builtQuality;
         }
     }
 }
