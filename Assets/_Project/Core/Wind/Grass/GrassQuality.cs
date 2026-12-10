@@ -3,61 +3,42 @@ using Fifini.Core.Settings;
 namespace Fifini.Core.Grass
 {
     /// <summary>
-    /// Per-quality budget of the GPU grass. <see cref="SimSettings.GrassDensity"/> (blades/m² near the camera) is
-    /// multiplied by <see cref="DensityScale"/>; the distances define the LOD bands
-    /// (blades → shell layer → B4's ground).
+    /// Per-quality budget of the shell grass (Rendering/Grass/GrassShell.shader over <see cref="GrassLayout"/>):
+    /// number of layers, strand density and how far from the camera the strands fade into the pitch ground.
+    /// No per-blade simulation, no compute shaders, no trample map.
     /// </summary>
     public sealed class GrassQualityProfile
     {
-        /// <summary>Multiplier on <see cref="SimSettings.GrassDensity"/>.</summary>
-        public float DensityScale = 1f;
+        /// <summary>Number of shell layers (each layer is one more pass of the grass area's pixels).</summary>
+        public int ShellCount = 8;
 
-        /// <summary>Full blade density up to this camera distance, m.</summary>
-        public float BladeNearDistance = 12f;
+        /// <summary>Strands per metre in the shell pattern (density = StrandsPerMetre² per m²).</summary>
+        public float StrandsPerMetre = 40f;
 
-        /// <summary>No individual blades beyond this camera distance, m.</summary>
-        public float BladeFarDistance = 35f;
+        /// <summary>Camera distance (m) at which the strands have faded out (only the ground is left).</summary>
+        public float ShellFadeDistance = 70f;
 
-        /// <summary>Segments per blade (3 or 4).</summary>
-        public int BladeSegments = 4;
+        /// <summary>Grid cell size of the shell mesh, m (wind is sampled per vertex).</summary>
+        public float CellSize = 2f;
 
-        /// <summary>Number of shell layers drawn at mid distance.</summary>
-        public int ShellCount = 10;
-
-        /// <summary>Shells start to fade in at this camera distance, m.</summary>
-        public float ShellStartDistance = 6f;
-
-        /// <summary>Shells are fully faded out (only the ground is left) at this camera distance, m.</summary>
-        public float ShellEndDistance = 90f;
-
-        /// <summary>Upper bound of blade instances in the GPU buffer.</summary>
-        public int MaxBlades = 600000;
-
-        /// <summary>Trample map resolution along X (Z follows the area's aspect ratio).</summary>
-        public int TrampleResolution = 1024;
-
+        /// <summary>The game preset (<see cref="SimQuality.High"/>).</summary>
         public static GrassQualityProfile High() => new GrassQualityProfile();
 
+        /// <summary>Cheaper still: fewer layers, coarser strands, shorter fade.</summary>
         public static GrassQualityProfile Low() => new GrassQualityProfile
         {
-            DensityScale = 0.45f,
-            BladeNearDistance = 7f,
-            BladeFarDistance = 20f,
-            BladeSegments = 3,
             ShellCount = 5,
-            ShellStartDistance = 4f,
-            ShellEndDistance = 60f,
-            MaxBlades = 160000,
-            TrampleResolution = 512,
+            StrandsPerMetre = 30f,
+            ShellFadeDistance = 45f,
+            CellSize = 2f,
         };
 
         public static GrassQualityProfile For(SimQuality level) => level == SimQuality.Low ? Low() : High();
 
-        /// <summary>Effective blades per m² near the camera for a given <see cref="SimSettings.GrassDensity"/>.</summary>
-        public float EffectiveDensity(float grassDensity) => System.Math.Max(0f, grassDensity) * DensityScale;
+        /// <summary>Layer count the renderer uses (1..16).</summary>
+        public int ValidShellCount => System.Math.Clamp(ShellCount, 1, 16);
 
-        /// <summary>Vertices drawn per blade instance (triangle list of a strip with
-        /// 2·segments+1 vertices: 2·segments−1 triangles).</summary>
-        public int VerticesPerBlade => GrassLod.VerticesPerBlade(BladeSegments);
+        /// <summary>Strands per m² (shown in the perf HUD / benchmark as the grass density).</summary>
+        public float StrandsPerSquareMetre => StrandsPerMetre * StrandsPerMetre;
     }
 }

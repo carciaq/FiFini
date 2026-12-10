@@ -9,19 +9,31 @@ namespace Fifini.Core.Tests
 {
     public class WindGrassTests
     {
-        // ---------- LOD ----------
+        // ---------- Shell layers and fade ----------
 
         [Fact]
-        public void DensityFactorIsFullNearZeroFarAndMonotonic()
+        public void LayerHeightsAreEvenlySpacedUpToOne()
         {
-            Assert.Equal(1f, GrassLod.DensityFactor(0f, 12f, 35f));
-            Assert.Equal(1f, GrassLod.DensityFactor(12f, 12f, 35f));
-            Assert.Equal(0f, GrassLod.DensityFactor(35f, 12f, 35f));
-            Assert.Equal(0f, GrassLod.DensityFactor(100f, 12f, 35f));
+            Assert.Equal(0.125f, GrassLod.LayerHeight(0, 8), 5);
+            Assert.Equal(1f, GrassLod.LayerHeight(7, 8), 5);
+            Assert.Equal(1f, GrassLod.LayerHeight(99, 8), 5);      // clamped
+            Assert.Equal(1f, GrassLod.LayerHeight(0, 0), 5);       // at least one layer
+            for (int k = 1; k < 8; k++)
+                Assert.True(GrassLod.LayerHeight(k, 8) > GrassLod.LayerHeight(k - 1, 8));
+        }
+
+        [Fact]
+        public void DistanceFadeIsFullNearZeroFarAndMonotonic()
+        {
+            Assert.Equal(1f, GrassLod.DistanceFade(0f, 70f));
+            Assert.Equal(1f, GrassLod.DistanceFade(70f * GrassLod.FadeStartFraction, 70f));
+            Assert.Equal(0f, GrassLod.DistanceFade(70f, 70f));
+            Assert.Equal(0f, GrassLod.DistanceFade(10f, 0f));
+            Assert.Equal(0f, GrassLod.DistanceFade(10f, float.NaN));
             float previous = 1f;
-            for (float d = 0f; d < 40f; d += 0.1f)
+            for (float d = 0f; d < 80f; d += 0.25f)
             {
-                float f = GrassLod.DensityFactor(d, 12f, 35f);
+                float f = GrassLod.DistanceFade(d, 70f);
                 Assert.InRange(f, 0f, 1f);
                 Assert.True(f <= previous + 1e-6f, $"not monotonic at {d}");
                 previous = f;
@@ -29,76 +41,73 @@ namespace Fifini.Core.Tests
         }
 
         [Fact]
-        public void ThinningIsStableAndKeepsTheExpectedFraction()
-        {
-            const int n = 1000;
-            int kept = 0;
-            for (int i = 0; i < n; i++) if (GrassLod.Keep(i, n, 0.3f)) kept++;
-            Assert.InRange(kept, 299, 301);
-            // A blade kept at a lower density is also kept at any higher density (no popping order changes).
-            for (int i = 0; i < n; i++)
-                if (GrassLod.Keep(i, n, 0.3f)) Assert.True(GrassLod.Keep(i, n, 0.6f));
-            Assert.Equal(1f, GrassLod.GrowIn(0, n, 1f));
-            Assert.InRange(GrassLod.GrowIn(299, n, 0.3f), 0f, 0.05f);
-        }
-
-        [Fact]
-        public void ThinnedBladesGetWiderButBounded()
-        {
-            Assert.Equal(1f, GrassLod.WidthCompensation(1f), 5);
-            Assert.Equal(2f, GrassLod.WidthCompensation(0.25f), 4);
-            Assert.Equal(GrassLod.MaxWidthCompensation, GrassLod.WidthCompensation(0.001f));
-        }
-
-        [Fact]
-        public void BladeTopologyMatchesSegments()
-        {
-            Assert.Equal(21, GrassLod.VerticesPerBlade(4));
-            Assert.Equal(15, GrassLod.VerticesPerBlade(3));
-            Assert.Equal(9600, GrassLod.CandidatesPerChunk(600f, 4f));
-        }
-
-        [Fact]
         public void QualityProfilesScaleTheBudget()
         {
-            var settings = new SimSettings();
             var high = GrassQualityProfile.For(SimQuality.High);
             var low = GrassQualityProfile.For(SimQuality.Low);
-            Assert.Equal(settings.GrassDensity, high.EffectiveDensity(settings.GrassDensity));
-            Assert.True(low.EffectiveDensity(settings.GrassDensity) < high.EffectiveDensity(settings.GrassDensity));
-            Assert.True(low.BladeFarDistance < high.BladeFarDistance);
-            Assert.True(low.MaxBlades < high.MaxBlades);
-            Assert.InRange(high.BladeSegments, 3, 4);
-            Assert.InRange(low.BladeSegments, 3, 4);
-            Assert.True(high.ShellStartDistance < high.BladeFarDistance, "shells must overlap the blade band");
-            Assert.True(high.ShellEndDistance > high.BladeFarDistance);
-            Assert.Equal(0f, high.EffectiveDensity(-5f));
+            Assert.InRange(high.ValidShellCount, 6, 10);           // the game preset: a few layers
+            Assert.True(low.ValidShellCount < high.ValidShellCount);
+            Assert.True(low.StrandsPerSquareMetre < high.StrandsPerSquareMetre);
+            Assert.True(low.ShellFadeDistance < high.ShellFadeDistance);
+            Assert.Equal(1, new GrassQualityProfile { ShellCount = -3 }.ValidShellCount);
+            Assert.Equal(16, new GrassQualityProfile { ShellCount = 99 }.ValidShellCount);
+            Assert.Equal(1600f, high.StrandsPerSquareMetre, 3);
         }
 
         // ---------- Layout ----------
 
         [Fact]
-        public void LayoutCoversTheModelledPitchWithChunks()
+        public void LayoutCoversThePenaltyAreaAndTheGoal()
         {
-            var layout = new GrassLayout(4f);
-            Assert.True(layout.Contains(PitchGeometry.CornerPositiveX.X, 0f));
-            Assert.True(layout.Contains(PitchGeometry.CornerNegativeX.X, PitchGeometry.ModelledLength));
-            Assert.True(layout.Contains(0f, -1f), "run-off behind the goal line");
-            Assert.True(layout.ChunksX * layout.ChunkSize >= layout.SizeX);
-            Assert.True(layout.ChunksZ * layout.ChunkSize >= layout.SizeZ);
-            Assert.Equal(layout.ChunksX * layout.ChunksZ, layout.ChunkCount);
+            var layout = new GrassLayout(2f);
+            float halfBox = PitchGeometry.PenaltyAreaWidth / 2f;
+            Assert.True(layout.Contains(halfBox, PitchGeometry.PenaltyAreaDepth));
+            Assert.True(layout.Contains(-halfBox, 0f));
+            Assert.True(layout.Contains(0f, -PitchGeometry.GoalDepthBottom), "grass under the net");
+            Assert.True(layout.Contains(0f, 30f), "free kicks up to 30 m out");
+            Assert.False(layout.Contains(PitchGeometry.CornerPositiveX.X, 0f), "corners are plain ground");
+            Assert.True(layout.CellsX * layout.CellSize >= layout.SizeX - 1e-3f);
+            Assert.True(layout.CellsZ * layout.CellSize >= layout.SizeZ - 1e-3f);
             var uv = layout.ToUv(layout.MaxX, layout.MinZ);
             Assert.Equal(1f, uv.X, 5);
             Assert.Equal(0f, uv.Y, 5);
         }
 
         [Fact]
-        public void ChunkDistanceIsZeroInsideAndGrowsOutside()
+        public void EdgesFadeOutAndTheBoxIsFull()
         {
-            var layout = new GrassLayout(4f);
-            var min = layout.ChunkMin(3, 2);
-            Assert.Equal(0f, layout.DistanceToChunk(3, 2, new Vector3(min.X + 1f, 0.1f, min.Y + 1f)), 5);
-            Assert.Equal(10f, layout.DistanceToChunk(3, 2, new Vector3(min.X + 1f, 10.2f, min.Y + 1f), 0.2f), 4);
+            var layout = new GrassLayout(2f);
+            Assert.Equal(1f, layout.EdgeFactor(0f, 11f));
+            Assert.Equal(1f, layout.EdgeFactor(PitchGeometry.PenaltyAreaWidth / 2f, PitchGeometry.PenaltyAreaDepth));
+            Assert.Equal(1f, layout.EdgeFactor(0f, 0f), 5);        // goal line fully covered
+            Assert.Equal(0f, layout.EdgeFactor(layout.MaxX, 10f));
+            Assert.Equal(0f, layout.EdgeFactor(0f, layout.MaxZ + 1f));
+            float mid = layout.EdgeFactor(layout.MaxX - GrassLayout.EdgeFadeWidth / 2f, 10f);
+            Assert.InRange(mid, 0.4f, 0.6f);
+        }
+
+        [Fact]
+        public void ShellMeshHasOneGridPerLayerTopFirst()
+        {
+            var layout = new GrassLayout(2f);
+            layout.BuildShellMesh(8, out var positions, out var uvs, out var indices);
+            Assert.Equal(8 * layout.VerticesPerLayer, positions.Length);
+            Assert.Equal(positions.Length, uvs.Length);
+            Assert.Equal(8 * layout.IndicesPerLayer, indices.Length);
+            Assert.True(positions.Length < 65536, "16-bit index buffer");
+            Assert.Equal(1f, uvs[0].X, 5);                                   // top layer first
+            Assert.Equal(0.125f, uvs[positions.Length - 1].X, 5);           // bottom layer last
+            foreach (int i in indices) Assert.InRange(i, 0, positions.Length - 1);
+            foreach (var p in positions)
+            {
+                Assert.Equal(0f, p.Y);
+                Assert.True(layout.Contains(p.X, p.Z));
+            }
+            // Same winding as the pitch ground grid: Unity normal cross(b − a, c − a) points up (+Y).
+            var a = positions[indices[0]]; var b = positions[indices[1]]; var c = positions[indices[2]];
+            Assert.True(Vector3.Cross(b - a, c - a).Y > 0f);
+            // Edge vertices carry no grass, inner ones full grass.
+            Assert.Equal(0f, uvs[0].Y);
         }
 
         // ---------- Bending ----------
@@ -149,62 +158,16 @@ namespace Fifini.Core.Tests
         }
 
         [Fact]
-        public void TrampleOverridesWindAndTotalIsClamped()
+        public void ShellOffsetGrowsQuadraticallyWithLayerHeight()
         {
-            var wind = new Vector2(0.5f, 0f);
-            var flat = GrassBending.Combine(wind, new Vector2(0f, 1f), 1f);
-            Assert.True(flat.Length() <= GrassBending.MaxTotalBend + 1e-5f);
-            Assert.True(flat.Y > 0.8f, "flattened blades lie along the trample direction");
-            Assert.Equal(wind, GrassBending.Combine(wind, Vector2.Zero, 0f));
-            Assert.True(GrassBending.TipHeight(flat) < 0.5f);
-            Assert.Equal(1f, GrassBending.TipHeight(Vector2.Zero), 5);
-        }
-
-        // ---------- Trample ----------
-
-        [Fact]
-        public void BallOnTheGroundFlattensUnderItAndPushesForward()
-        {
-            var ball = new Vector3(5f, 0.11f, 11f);
-            Assert.True(TrampleModel.Stamp(new Vector2(5f, 11f), ball, 0.11f, new Vector2(3f, 0f), 0.07f, out var dir, out var a));
-            Assert.Equal(1f, a, 4);
-            Assert.True(dir.X > 0.99f, "under the ball the blades go along the rolling direction");
-
-            Assert.True(TrampleModel.Stamp(new Vector2(5f, 11.06f), ball, 0.11f, Vector2.Zero, 0.07f, out dir, out a));
-            Assert.True(a > 0f && a < 1f);
-            Assert.True(dir.Y > 0.99f, "at rest the blades are pushed radially outward");
-
-            Assert.False(TrampleModel.Stamp(new Vector2(5.5f, 11f), ball, 0.11f, Vector2.Zero, 0.07f, out _, out _));
-        }
-
-        [Fact]
-        public void AirborneBallLeavesNoMark()
-        {
-            Assert.False(TrampleModel.Stamp(new Vector2(0f, 0f), new Vector3(0f, 0.5f, 0f), 0.11f, Vector2.Zero, 0.07f, out _, out _));
-            // Grazing the tips flattens partially.
-            Assert.True(TrampleModel.Stamp(new Vector2(0f, 0f), new Vector3(0f, 0.15f, 0f), 0.11f, Vector2.Zero, 0.07f, out _, out var a));
-            Assert.InRange(a, 0.3f, 0.6f);
-        }
-
-        [Fact]
-        public void GrassRecoversExponentially()
-        {
-            float tau = TrampleModel.DefaultRecoveryTime;
-            Assert.Equal(1f, TrampleModel.RecoveryFactor(0f, tau));
-            Assert.Equal(System.MathF.Exp(-1f), TrampleModel.RecoveryFactor(tau, tau), 5);
-            // Stepping in small increments equals one big step (frame-rate independent).
-            float a = 1f;
-            for (int i = 0; i < 120; i++) a *= TrampleModel.RecoveryFactor(1f / 120f, tau);
-            Assert.Equal(TrampleModel.RecoveryFactor(1f, tau), a, 4);
-            Assert.Equal(0f, TrampleModel.RecoveryFactor(1f, 0f));
-        }
-
-        [Fact]
-        public void StampKeepsTheFlatterValue()
-        {
-            var v = new Vector3(0f, 0.5f, 0.5f);
-            Assert.Equal(v, TrampleModel.Apply(v, new Vector2(1f, 0f), 0.3f));
-            Assert.Equal(new Vector3(0.8f, 0f, 0.8f), TrampleModel.Apply(v, new Vector2(1f, 0f), 0.8f));
+            var tip = new Vector2(0.5f, -0.2f);
+            Assert.Equal(Vector2.Zero, GrassBending.ShellOffset(tip, 0f, 0.05f));
+            var top = GrassBending.ShellOffset(tip, 1f, 0.05f);
+            Assert.Equal(0.025f, top.X, 6);
+            Assert.Equal(-0.01f, top.Y, 6);
+            var half = GrassBending.ShellOffset(tip, 0.5f, 0.05f);
+            Assert.Equal(top.X * 0.25f, half.X, 6);
+            Assert.Equal(top, GrassBending.ShellOffset(tip, 3f, 0.05f));    // h clamped to 1
         }
 
         // ---------- Wind (extra checks used by the grass) ----------

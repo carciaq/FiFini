@@ -5,33 +5,31 @@ using UnityEngine;
 namespace Fifini.EditorTools.Grass
 {
     /// <summary>
-    /// Creates the GPU grass system over the pitch (blades → shells → B4's ground) and the wind debug overlay.
-    /// The ball (registered by B2 as <see cref="SceneKeys.Ball"/>, if present) tramples the grass.
+    /// Creates the shell grass around the goal and the penalty area (<see cref="GrassSystem"/>: one MeshRenderer, the
+    /// mesh and material are built at runtime). Copies the mowing stripes from the pitch ground
+    /// (<see cref="SceneKeys.Ground"/>, built by the pitch step at order 110).
     /// </summary>
     public sealed class GrassSceneStep : ISceneBuildStep
     {
         public const string Folder = "Assets/_Project/Rendering/Grass/";
 
         public int Order => 400;
-        public string Name => "Grass (GPU blades, shells, trample map)";
+        public string Name => "Grass (shell layers near the goal)";
 
         public void Build(SceneBuildContext ctx)
         {
             var go = ctx.Create("Grass", ctx.Pitch);
-            var grass = go.AddComponent<GrassSystem>();
-            grass.generateShader = Load<ComputeShader>("GrassGenerate.compute");
-            grass.trampleShader = Load<ComputeShader>("GrassTrample.compute");
-            grass.bladeShader = Load<Shader>("GrassBlade.shader");
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+            var grass = go.AddComponent<GrassSystem>();   // adds MeshFilter + MeshRenderer
             grass.shellShader = Load<Shader>("GrassShell.shader");
 
-            var cam = ctx.Get(SceneKeys.MainCamera);
-            if (cam != null) grass.targetCamera = cam.GetComponent<Camera>();
+            var ground = ctx.Get(SceneKeys.Ground);
+            var groundRenderer = ground != null ? ground.GetComponent<Renderer>() : null;
+            if (groundRenderer != null) grass.pitchMaterial = groundRenderer.sharedMaterial;
+            else Debug.Log("[FiFini] Grass: no pitch ground registered; the shells use default stripe values.");
 
-            var ball = ctx.Get(SceneKeys.Ball);
-            if (ball != null) grass.trampleTargets.Add(ball.transform);
-            else Debug.Log("[FiFini] Grass: no Ball registered yet; add a GrassStamper or a trample target later.");
-
-            go.AddComponent<WindDebugOverlay>();
             ctx.Register(SceneKeys.Grass, go);
         }
 

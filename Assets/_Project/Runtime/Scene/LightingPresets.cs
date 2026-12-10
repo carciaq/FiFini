@@ -15,7 +15,8 @@ namespace Fifini.Runtime.Stadium
     /// <summary>
     /// Two lighting moods for the stadium. The directional light is the key light in both: the sun by day, the
     /// combined floodlight banks at night (cascaded soft shadows either way). Spot lights on the towers and the
-    /// emissive lamp heads only matter at night. Press L to toggle (can be disabled), or call <see cref="Apply"/>.
+    /// emissive lamp heads only matter at night. The game uses one fixed mood (Day, set by the build step); there is no
+    /// keyboard toggle any more — call <see cref="Apply"/> to change it from code.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class LightingPresets : MonoBehaviour
@@ -60,8 +61,6 @@ namespace Fifini.Runtime.Stadium
             lampEmission = 12f,
         };
         [SerializeField] LightingMood mood = LightingMood.Day;
-        [Tooltip("L toggles Day / Floodlit.")]
-        [SerializeField] bool keyboardShortcut = true;
         [Tooltip("Spot-light intensity at floodlightIntensity = 1 (URP uses inverse-square falloff; towers are ~60 m away).")]
         [SerializeField] float floodlightCandela = 4000f;
         [SerializeField] Color lampColor = new Color(1f, 0.97f, 0.9f);
@@ -88,12 +87,6 @@ namespace Fifini.Runtime.Stadium
         }
 
         void Start() => Apply(mood);
-
-        void Update()
-        {
-            if (keyboardShortcut && SceneInput.LetterPressed('L'))
-                Apply(mood == LightingMood.Day ? LightingMood.Floodlit : LightingMood.Day);
-        }
 
         public void Toggle() => Apply(mood == LightingMood.Day ? LightingMood.Floodlit : LightingMood.Day);
 

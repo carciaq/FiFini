@@ -24,6 +24,7 @@ namespace Fifini.EditorTools.Stadium
             var steel = SceneAssets.LitMaterial("NetSupport", new Color(0.55f, 0.57f, 0.6f), 0.8f, 0.5f);
 
             var frame = BuildGoal("GoalFrame", ctx.Goal, white, steel, keepColliders: true);
+            SceneAssets.MarkStatic(frame);   // G1d: the frame never moves (B1 reads the stanchion positions only)
             ctx.Register(SceneKeys.GoalFrame, frame);
 
             // Far goal (decoration only): rotated 180° about Y at the other goal line.
