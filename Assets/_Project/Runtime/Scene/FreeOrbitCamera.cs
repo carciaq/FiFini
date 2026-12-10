@@ -8,7 +8,7 @@ namespace Fifini.Runtime.Stadium
     /// wheel zooms, W/A/S/D move the pivot, Q/E lower/raise it. Input is read only while the rig says this camera
     /// is active (<see cref="AcceptInput"/>).
     /// </summary>
-    public sealed class FreeOrbitCamera : MonoBehaviour
+    public sealed class FreeOrbitCamera : MonoBehaviour, IUserCamera
     {
         [SerializeField] Vector3 pivot = new Vector3(0f, 0.5f, 9f);
         [SerializeField] float yaw = -150f;

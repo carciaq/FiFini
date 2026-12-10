@@ -147,7 +147,8 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 ### Focus (C3) — `Fifini.Runtime.Focus`
 - `FocusDirector.Instance`: reacts to `SimSettings.Focus`; event `FocusApplied`; `Applied`.
 - Camera ownership: when `Focus != Full` the focus camera wins; with `Full` the set-piece director picks the
-  camera per phase. Focus modes save and restore the user's `Overlays` and `TimeScale` when they leave.
+  camera per phase, except while the user drives a camera by hand (`CameraRig.ActiveIsUserControlled`: "Free orbit"
+  and "Free fly", components implementing `IUserCamera`), which nothing switches away automatically. Focus modes save and restore the user's `Overlays` and `TimeScale` when they leave.
 
 ## 5. Scene generation
 

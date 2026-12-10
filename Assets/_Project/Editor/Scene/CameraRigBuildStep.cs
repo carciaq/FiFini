@@ -67,6 +67,13 @@ namespace Fifini.EditorTools.Stadium
             AddComposer(behind, new Vector2(1.2f, 0.8f));
             rig.Add("Behind goal", behind);
 
+            // 5 · Free fly: fly anywhere (right mouse = look, W/A/S/D/Q/E = move), driven by FreeFlyCamera.
+            var flyStart = new Vector3(18f, 3f, 30f);
+            var fly = CreateCamera(rigGo.transform, "CM Free Fly", flyStart, null, 55f);
+            fly.gameObject.AddComponent<FreeFlyCamera>()
+               .StartFrom(flyStart, Quaternion.LookRotation(StadiumLayout.DefaultFocus - flyStart, Vector3.up));
+            rig.Add("Free fly", fly);
+
             rig.Activate(0);
         }
 
