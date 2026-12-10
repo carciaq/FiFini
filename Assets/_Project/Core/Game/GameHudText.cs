@@ -129,15 +129,20 @@ namespace Fifini.Core.Game
             string vertical = null;
             if (zone.VMin >= 0.45f) vertical = "top";
             else if (zone.VMax <= 0.55f) vertical = "bottom";
+            bool upper = vertical == null && zone.VMin >= 0.3f - eps;   // a raised band, e.g. "above knee height"
 
             if (side == 0)
             {
                 if (vertical != null) return $"the {vertical} half of the goal";
+                if (upper) return "the upper part of the goal";
                 return "the middle of the goal";
             }
 
             bool nearFar = UsesNearFarPost(ballPosition);
             string horizontal = SideWord(side, ballPosition);   // "left" / "right" / "near-post" / "far-post"
+
+            if (upper)
+                return $"the upper {horizontal} part of the goal";
 
             if (vertical != null && narrow)
                 return nearFar ? $"the {vertical} corner at the {horizontal.Replace("-post", " post")}"

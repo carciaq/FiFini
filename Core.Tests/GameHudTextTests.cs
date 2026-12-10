@@ -69,6 +69,9 @@ namespace Fifini.Core.Tests
             Assert.Equal("the top left quarter of the goal", GameHudText.ZonePhrase(new GoalZone(0.5f, 1f, 0.5f, 1f), Penalty));
             Assert.Equal("the middle of the goal", GameHudText.ZonePhrase(new GoalZone(0.3f, 0.7f, 0f, 1f), Penalty));
             Assert.Equal("the goal", GameHudText.ZonePhrase(new GoalZone(), Penalty));
+            Assert.Equal("the top half of the goal", GameHudText.ZonePhrase(LevelCatalog.UpperBand(), Penalty));
+            Assert.Equal("the upper right part of the goal", GameHudText.ZonePhrase(LevelCatalog.HighSideNegativeX(), Penalty));
+            Assert.Equal("the upper part of the goal", GameHudText.ZonePhrase(new GoalZone(0f, 1f, 0.3f, 1f), Penalty));
         }
 
         [Fact]
