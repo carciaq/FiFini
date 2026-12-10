@@ -6,7 +6,8 @@ using UnityEngine;
 namespace Fifini.EditorTools.SetPieces
 {
     /// <summary>
-    /// C2 · 800: the <see cref="SetPieceDirector"/> (under Simulation) and capsule placeholders for the kicker, the
+    /// C2 · 800: the <see cref="SetPieceDirector"/> (under Simulation; the game's shot engine, driven by the
+    /// <c>GameDirector</c> added by the Game · 1100 step) and capsule placeholders for the kicker, the
     /// goalkeeper and the free-kick wall (under Characters). The placeholders are registered as
     /// <see cref="SceneKeys.Kicker"/> / <see cref="SceneKeys.Goalkeeper"/> only if nothing (C1) registered those keys
     /// first; at runtime the director prefers any other <see cref="ISetPieceKicker"/> / <see cref="ISetPieceKeeper"/>

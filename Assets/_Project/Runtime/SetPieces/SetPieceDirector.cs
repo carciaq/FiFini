@@ -1,57 +1,48 @@
-using System.Collections.Generic;
+using System;
 using Fifini.Core.Ball;
 using Fifini.Core.Diagnostics;
+using Fifini.Core.Game;
 using Fifini.Core.SetPieces;
 using Fifini.Core.Settings;
 using Fifini.Runtime.Diagnostics;
-using Fifini.Runtime.Stadium;
 using UnityEngine;
 using NVector3 = System.Numerics.Vector3;
 
 namespace Fifini.Runtime.SetPieces
 {
     /// <summary>
-    /// Plays corners, penalties and free kicks configured in <c>SimSettings.SetPiece</c>.
+    /// Plays one set-piece shot at a time for the game (G2c): the "engine" behind <c>GameDirector</c>.
     /// Owns the <see cref="SetPieceSequence"/> (registered with the simulation clock), the free-kick wall capsules
     /// (<see cref="FreeKickWall"/>, added to the ball's obstacles), the <see cref="GoalkeeperBrain"/> and the
     /// <see cref="ShotOutcomeTracker"/>; drives whatever <see cref="ISetPieceKicker"/>, <see cref="ISetPieceKeeper"/> and
-    /// <see cref="ISetPieceWallVisual"/> are in the scene (highest priority wins, C2's capsules are the fallback).
-    ///
-    /// Keyboard controls (<see cref="SetPieceInput"/>):
-    /// P place the ball (left click on the pitch; the legal zone is highlighted), G pick the target (left click in the
-    /// goal mouth: 3 × 3 grid, Shift = exact point; for a corner, a click in the box sets a cross target), X kick,
-    /// V driven / chipped, ↑/↓ power, ←/→ curve, Esc cancels the current mode.
+    /// <see cref="ISetPieceWallVisual"/> are in the scene (highest priority wins, C2's mannequins are the fallback).
+    /// <para>The set piece (type, kick position, wall, keeper) is read from <c>SimSettings.SetPiece</c>, which the game
+    /// fills from the level (<see cref="LevelShotTuning.ApplySetPiece"/>). Flow: <see cref="PrepareShot"/> (ball and
+    /// actors placed, instant) → <see cref="PlayShot"/> (run-up; the ball is launched with the given velocity/spin at
+    /// foot contact, <see cref="BallLaunched"/>) → <see cref="ShotDecided"/>.</para>
+    /// <para>No input, no cameras, no UI: the game director and the camera director (G2d) react to the game phases.
+    /// <see cref="Kick"/> / <see cref="ResetToSetup"/> remain for the benchmark (solver shot at
+    /// <see cref="SetPieceConfig.GoalTarget"/>).</para>
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class SetPieceDirector : MonoBehaviour
     {
-        public enum InputMode { None, Placing, Targeting }
-
         [SerializeField] BallComponent ball;
         [Tooltip("Seed of the goalkeeper's save roll (combined with the kick number).")]
         [SerializeField] int seed = 1234;
-        [SerializeField] bool keyboardShortcuts = true;
-        [SerializeField] bool showStatus = true;
         [Tooltip("Distance behind the ball where the kicker waits, m.")]
         [SerializeField] float runUpDistance = 2.6f;
         [Tooltip("Sideways offset of the run-up (angled approach), m.")]
         [SerializeField] float runUpSideOffset = 1.0f;
-        [Tooltip("Camera (CameraRig name) for penalties / for corners and free kicks during the run-up.")]
-        [SerializeField] string penaltyCamera = "Behind goal";
-        [SerializeField] string defaultCamera = "Broadcast";
-
-        static readonly Color LegalColor = new Color(0.25f, 1f, 0.45f);
-        static readonly Color IndirectColor = new Color(1f, 0.6f, 0.15f);
-        static readonly Color HoverColor = new Color(1f, 1f, 0.3f);
-        static readonly Color TargetColor = new Color(1f, 0.25f, 0.25f);
-        static readonly Color GridColor = new Color(1f, 1f, 1f, 0.5f);
+        [Tooltip("After a result, go back to the setup on its own (benchmark / no game director). The game director turns this off.")]
+        [SerializeField] bool autoReset = true;
+        [SerializeField] bool logResults = true;
 
         readonly SetPieceSequence _sequence = new SetPieceSequence();
         readonly FreeKickWall _wall = new FreeKickWall();
         readonly GoalkeeperBrain _brain = new GoalkeeperBrain();
         readonly ShotOutcomeTracker _tracker = new ShotOutcomeTracker();
-        readonly List<Vector3> _scratch = new List<Vector3>();
-        readonly List<Vector3> _feet = new List<Vector3>();
+        readonly System.Collections.Generic.List<Vector3> _feet = new System.Collections.Generic.List<Vector3>();
 
         SimulationHost _host;
         bool _registered;
@@ -61,32 +52,46 @@ namespace Fifini.Runtime.SetPieces
         ISetPieceWallVisual _wallVisual;
         float _nextActorScan;
 
+        // The shot being played: an explicit launch (game) or a solver request (benchmark).
+        bool _useLaunch;
+        ShotLaunch _launch;
         ShotRequest _request;
+
         KeeperDecision _decision;
         bool _keeperActive, _parryPending;
         float _jumpStart = float.NaN;
         int _kickCount;
         NVector3 _prevBall;
-        SetPieceType _lastType;
-        CornerSide _lastCorner;
-        bool _haveLast;
-        Vector3? _hover;
-        string _status = "";
+        bool _haveLegacyType;
+        SetPieceType _legacyType;
 
-        public InputMode Mode { get; private set; }
         public SetPieceSequence Sequence => _sequence;
         public FreeKickWall Wall => _wall;
         public GoalkeeperBrain Brain => _brain;
+        public ShotOutcomeTracker Tracker => _tracker;
         public KeeperDecision LastKeeperDecision => _decision;
         public ShotOutcome LastOutcome => _sequence.Outcome;
         public ISetPieceKicker Kicker => _kicker;
         public ISetPieceKeeper Keeper => _keeper;
 
+        /// <summary>True between <see cref="PlayShot"/>/<see cref="Kick"/> and the result.</summary>
+        public bool ShotInProgress => _sequence.Busy;
+
+        /// <summary>Back to setup on its own after a result (see the field tooltip).</summary>
+        public bool AutoReset { get => autoReset; set => autoReset = value; }
+
+        /// <summary>The run-up started (simulated time).</summary>
+        public event Action<float> RunUpStarted;
+        /// <summary>The foot met the ball and the ball was launched (simulated time).</summary>
+        public event Action<float> BallLaunched;
+        /// <summary>The shot is decided. For a goal, <see cref="Tracker"/>.<see cref="ShotOutcomeTracker.GoalLinePoint"/>
+        /// is where the ball centre crossed the goal line.</summary>
+        public event Action<ShotOutcome> ShotDecided;
+
         /// <summary>The director of the scene (null before its OnEnable).</summary>
         public static SetPieceDirector Instance { get; private set; }
 
-        /// <summary>Transform of the kicker actually in use (C1's player if present, else the placeholder), e.g. for
-        /// the focus cameras (C3). Null if there is no kicker.</summary>
+        /// <summary>Transform of the kicker in use (C1's player if present, else the placeholder), or null.</summary>
         public Transform KickerTransform => Alive(_kicker) && _kicker is Component c ? c.transform : null;
 
         /// <summary>Transform of the goalkeeper in use, or null.</summary>
@@ -97,7 +102,7 @@ namespace Fifini.Runtime.SetPieces
         SimSettings Settings => _host != null ? _host.Settings : null;
         SetPieceConfig Config => Settings != null ? Settings.SetPiece : null;
         float Now => _host != null && _host.Clock != null ? _host.Clock.Time : 0f;
-        float BallRadius => ball != null ? ball.Simulator.Params.Radius : 0.11f;
+        float BallRadius => ball != null && ball.Simulator != null ? ball.Simulator.Params.Radius : 0.11f;
 
         // ======================================================================================================
         // Lifecycle
@@ -109,7 +114,6 @@ namespace Fifini.Runtime.SetPieces
             _sequence.ContactReached += OnContact;
             _sequence.ResultReached += OnResult;
             _sequence.ReplayStarted += OnReplay;
-            _sequence.SetupStarted += _ => ReadyActors();
         }
 
         void OnEnable()
@@ -144,6 +148,8 @@ namespace Fifini.Runtime.SetPieces
         void Start()
         {
             if (ball == null) ball = FindFirstObjectByType<BallComponent>();
+            TryRegister();
+            HookBall();
             ResolveActors(true);
             ReadyActors();
         }
@@ -177,219 +183,130 @@ namespace Fifini.Runtime.SetPieces
             SetPieceActorFinder.HidePlaceholders(_wallVisual);
         }
 
-        bool Alive(object actor) => actor != null && !(actor is Object o && o == null);
-
-        // ======================================================================================================
-        // Frame update: input, config changes, overlays
+        static bool Alive(object actor) => actor != null && !(actor is UnityEngine.Object o && o == null);
 
         void Update()
         {
-            using (FifiniProfiling.Measure(SimSystem.SetPieces)) UpdateDirector();   // Stage D: profiler marker
-        }
-
-        void UpdateDirector()
-        {
-            if (!_registered) TryRegister();
-            if (Config == null || ball == null) return;
-            HookBall();
-            if (!Alive(_kicker) || !Alive(_keeper)) ResolveActors();
-
-            if (!_sequence.Busy) SyncWithConfig();
-
-            if (keyboardShortcuts) HandleKeys();
-            if (Mode == InputMode.Placing) UpdatePlacement();
-            else if (Mode == InputMode.Targeting) UpdateTargeting();
-            DrawOverlays();
-        }
-
-        /// <summary>Reacts to the settings changing the type/corner: moves the ball to a legal position and re-poses the actors.</summary>
-        void SyncWithConfig()
-        {
-            var cfg = Config;
-            if (_sequence.Phase != SequencePhase.Setup && _sequence.Phase != SequencePhase.Aim) return;
-            bool changed = !_haveLast || cfg.Type != _lastType || cfg.Corner != _lastCorner;
-            if (changed)
+            using (FifiniProfiling.Measure(SimSystem.SetPieces))
             {
-                if (_haveLast && cfg.Type != _lastType) cfg.KickPosition = SetPieceRules.DefaultKickPosition(cfg.Type, cfg.Corner);
-                _lastType = cfg.Type;
-                _lastCorner = cfg.Corner;
-                _haveLast = true;
+                if (!_registered) TryRegister();
+                if (ball == null) return;
+                HookBall();
+                if (!Alive(_kicker) || !Alive(_keeper)) ResolveActors();
             }
-            if (!SetPieceRules.IsLegal(cfg.Type, cfg.Corner, cfg.KickPosition))
-            {
-                cfg.KickPosition = SetPieceRules.Clamp(cfg.Type, cfg.Corner, cfg.KickPosition);
-                changed = true;
-            }
-            if (changed) PlaceBallAtKick();
-            // Keep the wall in step with the UI (players, enabled) while setting up.
-            int players = WallPlayers(cfg);
-            if (players != _wall.Count || changed) ReadyActors();
-        }
-
-        void HandleKeys()
-        {
-            var cfg = Config;
-            if (SetPieceInput.Pressed(SetPieceKey.Place)) OnPlacementRequested();
-            if (SetPieceInput.Pressed(SetPieceKey.Target)) OnTargetRequested();
-            if (SetPieceInput.Pressed(SetPieceKey.Kick)) Kick();
-            if (SetPieceInput.Pressed(SetPieceKey.Cancel)) Mode = InputMode.None;
-
-            float power = ShotPlanner.PowerOf(cfg);
-            float curve = Mathf.Clamp(cfg.SideSpin / ShotPlanner.MaxSideSpin, -1f, 1f);
-            ShotStyle style = cfg.Style;
-            bool changed = false;
-            if (SetPieceInput.Pressed(SetPieceKey.ToggleHeight))
-            {
-                style = style == ShotStyle.Driven ? ShotStyle.Chipped : ShotStyle.Driven;
-                changed = true;
-            }
-            if (SetPieceInput.Pressed(SetPieceKey.PowerUp)) { power += 0.1f; changed = true; }
-            if (SetPieceInput.Pressed(SetPieceKey.PowerDown)) { power -= 0.1f; changed = true; }
-            if (SetPieceInput.Pressed(SetPieceKey.CurveLeft)) { curve -= 0.1f; changed = true; }
-            if (SetPieceInput.Pressed(SetPieceKey.CurveRight)) { curve += 0.1f; changed = true; }
-            if (changed) ShotPlanner.ApplyControls(cfg, power, curve, style);
-        }
-
-        // ---------- placement ----------
-
-        void OnPlacementRequested()
-        {
-            if (!PrepareForSetup()) return;
-            Mode = Mode == InputMode.Placing ? InputMode.None : InputMode.Placing;
-        }
-
-        void UpdatePlacement()
-        {
-            _hover = null;
-            Vector2 mouse = SetPieceInput.MousePosition;
-            if (SetPieceInput.PointerOverUI(mouse)) return;
-            if (!RayToPlane(mouse, new Plane(Vector3.up, Vector3.zero), out Vector3 hit)) return;
-            var cfg = Config;
-            CornerSide side = cfg.Type == SetPieceType.Corner ? SetPieceRules.NearestCorner(hit.ToNumerics()) : cfg.Corner;
-            Vector3 legal = SetPieceRules.Clamp(cfg.Type, side, hit.ToNumerics()).ToUnity();
-            _hover = legal;
-            if (!SetPieceInput.LeftClicked) return;
-            cfg.Corner = side;
-            cfg.KickPosition = legal.ToNumerics();
-            _lastCorner = side;
-            PlaceBallAtKick();
-            ReadyActors();
-            Mode = InputMode.None;
-            _hover = null;
-        }
-
-        // ---------- target ----------
-
-        void OnTargetRequested()
-        {
-            if (!PrepareForSetup()) return;
-            Mode = Mode == InputMode.Targeting ? InputMode.None : InputMode.Targeting;
-        }
-
-        void UpdateTargeting()
-        {
-            _hover = null;
-            Vector2 mouse = SetPieceInput.MousePosition;
-            if (SetPieceInput.PointerOverUI(mouse)) return;
-            var cfg = Config;
-            bool exact = SetPieceInput.ShiftHeld;
-            float r = BallRadius;
-
-            if (RayToPlane(mouse, new Plane(Vector3.forward, Vector3.zero), out Vector3 goalHit)
-                && ShotPlanner.GoalTargetFromPoint(goalHit.ToNumerics(), out var uv, r))
-            {
-                if (!exact) uv = ShotPlanner.SnapToGrid(uv);
-                _hover = PitchGeometry.GoalMouthPoint(uv.X, uv.Y, r).ToUnity();
-                if (SetPieceInput.LeftClicked)
-                {
-                    cfg.GoalTarget = uv;
-                    cfg.UseCrossTarget = false;
-                    FinishTargeting();
-                }
-                return;
-            }
-
-            if (cfg.Type == SetPieceType.Corner
-                && RayToPlane(mouse, new Plane(Vector3.up, Vector3.zero), out Vector3 groundHit)
-                && PitchGeometry.InsidePenaltyArea(groundHit.ToNumerics()))
-            {
-                var cross = new NVector3(groundHit.x, 1.8f, groundHit.z);
-                _hover = cross.ToUnity();
-                if (SetPieceInput.LeftClicked)
-                {
-                    cfg.CrossTarget = cross;
-                    cfg.UseCrossTarget = true;
-                    FinishTargeting();
-                }
-            }
-        }
-
-        void FinishTargeting()
-        {
-            Mode = InputMode.None;
-            _hover = null;
-            _sequence.BeginAim(Now);
-            ReadyActors();
-        }
-
-        static bool RayToPlane(Vector2 screen, Plane plane, out Vector3 hit)
-        {
-            hit = default;
-            var cam = Camera.main;
-            if (cam == null) return false;
-            Ray ray = cam.ScreenPointToRay(new Vector3(screen.x, screen.y, 0f));
-            if (!plane.Raycast(ray, out float d) || d <= 0f) return false;
-            hit = ray.GetPoint(d);
-            return true;
-        }
-
-        /// <summary>Leaves a finished kick so the user can set up again. False while a kick is in flight.</summary>
-        bool PrepareForSetup()
-        {
-            if (Config == null || ball == null) return false;
-            if (_sequence.Phase == SequencePhase.Result || _sequence.Phase == SequencePhase.Replay) ResetToSetup();
-            return !_sequence.Busy;
         }
 
         // ======================================================================================================
-        // Kick sequence
+        // Commands
 
-        /// <summary>Plays the configured set piece (key X). After a finished kick it resets first.</summary>
-        public void Kick()
+        /// <summary>
+        /// Instant reset for the next shot: cancels any run-up or dive, puts the ball at rest on
+        /// <see cref="SetPieceConfig.KickPosition"/>, lays out the wall and poses kicker and keeper. Nothing else is woken.
+        /// </summary>
+        public void PrepareShot()
         {
-            if (!PrepareForSetup()) return;
-            var cfg = Config;
-            Mode = InputMode.None;
-            ResolveActors();
-            if (!SetPieceRules.IsLegal(cfg.Type, cfg.Corner, cfg.KickPosition))
-                cfg.KickPosition = SetPieceRules.Clamp(cfg.Type, cfg.Corner, cfg.KickPosition);
+            if (!_registered) TryRegister();
+            HookBall();
+            if (Alive(_kicker)) _kicker.Cancel();
+            _parryPending = false;
+            _keeperActive = false;
+            _jumpStart = float.NaN;
+            _sequence.Reset(Now);
             PlaceBallAtKick();
             ReadyActors();
+        }
+
+        /// <summary>
+        /// Plays the prepared set piece with an explicit launch: the kicker runs up toward the launch direction and the
+        /// ball is kicked with <paramref name="launch"/> at foot contact (immediately without a kicker). False while a
+        /// shot is in progress or before the director is ready.
+        /// </summary>
+        public bool PlayShot(ShotLaunch launch)
+        {
+            if (Config == null || ball == null || _sequence.Busy) return false;
+            if (_sequence.Phase == SequencePhase.Result || _sequence.Phase == SequencePhase.Replay) PrepareShot();
+            ResolveActors();
+            _useLaunch = true;
+            _launch = launch;
+            return _sequence.RequestKick(Now);
+        }
+
+        /// <summary>
+        /// Benchmark / legacy shot: places the configured set piece (a type change moves the ball to that type's default
+        /// spot) and plays a solver shot at <see cref="SetPieceConfig.GoalTarget"/>.
+        /// </summary>
+        public void Kick()
+        {
+            var cfg = Config;
+            if (cfg == null || ball == null || _sequence.Busy) return;
+            if (!_haveLegacyType || cfg.Type != _legacyType)
+            {
+                if (_haveLegacyType) cfg.KickPosition = SetPieceRules.DefaultKickPosition(cfg.Type, cfg.Corner);
+                _legacyType = cfg.Type;
+                _haveLegacyType = true;
+            }
+            if (!SetPieceRules.IsLegal(cfg.Type, cfg.Corner, cfg.KickPosition))
+                cfg.KickPosition = SetPieceRules.Clamp(cfg.Type, cfg.Corner, cfg.KickPosition);
+            PrepareShot();
+            ResolveActors();
+            _useLaunch = false;
             _request = ShotPlanner.BuildRequest(cfg, BallRadius, Now);
             _sequence.RequestKick(Now);
         }
 
+        /// <summary>Back to setup (kept for the benchmark): same as <see cref="PrepareShot"/>.</summary>
+        public void ResetToSetup() => PrepareShot();
+
+        // ======================================================================================================
+        // Kick sequence
+
         void OnRunUp(float time)
         {
-            ActivateCamera(Config.Type == SetPieceType.Penalty ? penaltyCamera : defaultCamera);
-            _status = "Run-up";
-            Vector3 ballPos = ball.Simulator.State.Position.ToUnity();
-            Vector3 target = _request.Target.ToUnity();
+            RunUpStarted?.Invoke(time);
             var cfg = Config;
-            var kick = new SetPieceKick
+            Vector3 ballPos = ball.Simulator.State.Position.ToUnity();
+            SetPieceKick kick;
+            if (_useLaunch) kick = KickFromLaunch(cfg, ballPos, _launch);
+            else
             {
-                Type = cfg.Type,
-                Style = cfg.Style,
-                BallPosition = ballPos,
-                Target = target,
-                Speed = cfg.Speed,
-                SideSpin = cfg.SideSpin,
-                Curve = Mathf.Clamp(cfg.SideSpin / ShotPlanner.MaxSideSpin, -1f, 1f),
-                TopSpin = cfg.TopSpin,
-                RunUpDistance = runUpDistance,
-            };
+                kick = new SetPieceKick
+                {
+                    Type = cfg.Type,
+                    Style = cfg.Style,
+                    BallPosition = ballPos,
+                    Target = _request.Target.ToUnity(),
+                    Speed = cfg.Speed,
+                    SideSpin = cfg.SideSpin,
+                    Curve = Mathf.Clamp(cfg.SideSpin / ShotPlanner.MaxSideSpin, -1f, 1f),
+                    TopSpin = cfg.TopSpin,
+                };
+            }
+            kick.RunUpDistance = runUpDistance;
             if (Alive(_kicker)) _kicker.BeginRunUp(kick, () => _sequence.NotifyContact(Now));
             else _sequence.NotifyContact(time);   // no kicker at all: instant kick
+        }
+
+        /// <summary>The kicker's view of an explicit launch: aim point ahead along the launch direction, spin and style.</summary>
+        static SetPieceKick KickFromLaunch(SetPieceConfig cfg, Vector3 ballPos, ShotLaunch launch)
+        {
+            Vector3 v = launch.Velocity.ToUnity();
+            Vector3 w = launch.AngularVelocity.ToUnity();
+            Vector3 flat = new Vector3(v.x, 0f, v.z);
+            Vector3 dir = flat.sqrMagnitude > 1e-6f ? flat.normalized : Vector3.back;
+            float reach = Mathf.Max(8f, new Vector2(ballPos.x, ballPos.z).magnitude);
+            Vector3 right = Vector3.Cross(Vector3.up, dir);
+            float elevation = Mathf.Atan2(v.y, flat.magnitude);
+            return new SetPieceKick
+            {
+                Type = cfg.Type,
+                Style = elevation > 0.3f ? ShotStyle.Chipped : ShotStyle.Driven,
+                BallPosition = ballPos,
+                Target = ballPos + dir * reach + Vector3.up * Mathf.Clamp(Mathf.Tan(elevation) * reach * 0.5f, 0f, 2.3f),
+                Speed = v.magnitude,
+                SideSpin = w.y,
+                Curve = Mathf.Clamp(w.y / ShotPlanner.MaxSideSpin, -1f, 1f),
+                TopSpin = Vector3.Dot(w, right),
+            };
         }
 
         void OnContact(float time, bool forced)
@@ -398,18 +315,25 @@ namespace Fifini.Runtime.SetPieces
             if (forced && Alive(_kicker)) _kicker.Cancel();
             _kickCount++;
 
-            // Launch: solver limited to a driven or chipped elevation range.
-            var solver = ball.Solver;
-            float oldMin = solver.MinElevation, oldMax = solver.MaxElevation;
-            var (min, max) = ShotPlanner.ElevationRange(cfg.Style);
-            solver.MinElevation = min;
-            solver.MaxElevation = max;
-            _request.StartTime = time;
-            ball.SolveAndKick(_request);
-            solver.MinElevation = oldMin;
-            solver.MaxElevation = oldMax;
-
             var sim = ball.Simulator;
+            if (_useLaunch)
+            {
+                ball.Kick(_launch.Velocity.ToUnity(), _launch.AngularVelocity.ToUnity());
+            }
+            else
+            {
+                // Solver limited to a driven or chipped elevation range.
+                var solver = ball.Solver;
+                float oldMin = solver.MinElevation, oldMax = solver.MaxElevation;
+                var (min, max) = ShotPlanner.ElevationRange(cfg.Style);
+                solver.MinElevation = min;
+                solver.MaxElevation = max;
+                _request.StartTime = time;
+                ball.SolveAndKick(_request);
+                solver.MinElevation = oldMin;
+                solver.MaxElevation = oldMax;
+            }
+
             _prevBall = sim.State.Position;
             _tracker.Begin(ball.GoalFrame != null && ball.AddGoalFrame ? ball.GoalFrame.Shapes : null, _wall.Shapes,
                            sim.Params.Radius);
@@ -435,15 +359,15 @@ namespace Fifini.Runtime.SetPieces
 
             // The wall jumps as the ball is struck.
             _jumpStart = _wall.Count > 0 ? time + 0.05f : float.NaN;
-            _status = "Flight";
+            BallLaunched?.Invoke(time);
         }
 
         void OnAfterStep(float dt, float time)
         {
-            using (FifiniProfiling.Measure(SimSystem.SetPieces)) AfterStepDirector(dt, time);
+            using (FifiniProfiling.Measure(SimSystem.SetPieces)) AfterStepDirector(time);
         }
 
-        void AfterStepDirector(float dt, float time)
+        void AfterStepDirector(float time)
         {
             if (ball == null || ball.Simulator == null) return;
             var sim = ball.Simulator;
@@ -487,23 +411,16 @@ namespace Fifini.Runtime.SetPieces
         void OnResult(ShotOutcome outcome, float time)
         {
             _parryPending = false;
-            _status = outcome.ToString().ToUpperInvariant();
-            Debug.Log($"[FiFini] Set piece {Config.Type}: {outcome} (keeper {_decision.Action}, save chance " +
-                      $"{_decision.SaveProbability:P0}{(_decision.Reachable ? "" : ", out of reach")})");
+            if (logResults)
+                Debug.Log($"[FiFini] Set piece {Config.Type}: {outcome} (keeper {_decision.Action}, save chance " +
+                          $"{_decision.SaveProbability:P0}{(_decision.Reachable ? "" : ", out of reach")})");
+            ShotDecided?.Invoke(outcome);
         }
 
-        /// <summary>The sequence's replay phase: there is no replay viewer any more, so go straight back to setup.</summary>
-        void OnReplay(float time) => ResetToSetup();
-
-        /// <summary>Back to Setup: ball on its kick position, actors ready.</summary>
-        public void ResetToSetup()
+        /// <summary>After the result hold: back to setup only in auto-reset mode (the game director resets itself).</summary>
+        void OnReplay(float time)
         {
-            if (Alive(_kicker)) _kicker.Cancel();
-            _parryPending = false;
-            _jumpStart = float.NaN;
-            _sequence.Reset(Now);   // raises SetupStarted → ReadyActors
-            PlaceBallAtKick();
-            _status = "";
+            if (autoReset) PrepareShot();
         }
 
         // ======================================================================================================
@@ -525,11 +442,11 @@ namespace Fifini.Runtime.SetPieces
             var cfg = Config;
             if (cfg == null) return;
             Vector3 ballPos = new Vector3(cfg.KickPosition.X, 0f, cfg.KickPosition.Z);
-            Vector3 target = ShotPlanner.TargetPoint(cfg, BallRadius).ToUnity();
+            Vector3 aim = PitchGeometry.GoalMouthPoint(0.5f, 0.5f, BallRadius).ToUnity();
 
             if (Alive(_kicker))
             {
-                Vector3 dir = target - ballPos;
+                Vector3 dir = aim - ballPos;
                 dir.y = 0f;
                 dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.back;
                 Vector3 side = Vector3.Cross(Vector3.up, dir);
@@ -555,115 +472,6 @@ namespace Fifini.Runtime.SetPieces
                 _wallVisual.Show(_feet, ballPos);
                 _wallVisual.SetJumpHeight(0f);
             }
-        }
-
-        static void ActivateCamera(string cameraName)
-        {
-            var rig = CameraRig.Instance;
-            if (rig != null && !string.IsNullOrEmpty(cameraName)) rig.Activate(cameraName);
-        }
-
-        // ======================================================================================================
-        // Overlays
-
-        void DrawOverlays()
-        {
-            var cfg = Config;
-            bool setup = _sequence.Phase == SequencePhase.Setup || _sequence.Phase == SequencePhase.Aim;
-            if (Mode == InputMode.Placing || (setup && Mode == InputMode.None && cfg.Type != SetPieceType.Penalty))
-            {
-                CornerSide side = cfg.Corner;
-                if (Mode == InputMode.Placing && _hover.HasValue && cfg.Type == SetPieceType.Corner)
-                    side = SetPieceRules.NearestCorner(_hover.Value.ToNumerics());
-                DrawPolyline(ZoneOutline(cfg.Type, side), LegalColor, 0.02f);
-                if (cfg.Type == SetPieceType.FreeKick) DrawPolyline(PenaltyArea, IndirectColor, 0.03f);
-            }
-            if (Mode == InputMode.Placing && _hover.HasValue)
-            {
-                bool indirect = SetPieceRules.IsIndirect(cfg.Type, _hover.Value.ToNumerics());
-                DebugLines.Circle(_hover.Value + Vector3.up * 0.02f, Vector3.up, BallRadius * 2f, indirect ? IndirectColor : HoverColor);
-            }
-
-            if (Mode == InputMode.Targeting || setup)
-            {
-                if (Mode == InputMode.Targeting) DrawGoalGrid();
-                Vector3 t = ShotPlanner.TargetPoint(cfg, BallRadius).ToUnity();
-                Vector3 normal = cfg.Type == SetPieceType.Corner && cfg.UseCrossTarget ? Vector3.up : Vector3.forward;
-                DebugLines.Circle(t, normal, BallRadius * 1.5f, TargetColor);
-                if (_hover.HasValue && Mode == InputMode.Targeting)
-                    DebugLines.Circle(_hover.Value, normal, BallRadius * 2f, HoverColor);
-            }
-        }
-
-        // Stage D: the outlines were rebuilt (new List) every frame during setup; they only change with type/corner.
-        static readonly List<NVector3> PenaltyArea = SetPieceRules.PenaltyAreaOutline();
-        List<NVector3> _zoneOutline;
-        SetPieceType _zoneType;
-        CornerSide _zoneSide;
-
-        List<NVector3> ZoneOutline(SetPieceType type, CornerSide side)
-        {
-            if (_zoneOutline == null || _zoneType != type || _zoneSide != side)
-            {
-                _zoneOutline = SetPieceRules.LegalZoneOutline(type, side);
-                _zoneType = type;
-                _zoneSide = side;
-            }
-            return _zoneOutline;
-        }
-
-        void DrawGoalGrid()
-        {
-            float r = BallRadius;
-            for (int i = 0; i <= ShotPlanner.GridCells; i++)
-            {
-                float f = i / (float)ShotPlanner.GridCells;
-                DebugLines.Line(PitchGeometry.GoalMouthPoint(f, 0f, r).ToUnity(), PitchGeometry.GoalMouthPoint(f, 1f, r).ToUnity(), GridColor);
-                DebugLines.Line(PitchGeometry.GoalMouthPoint(0f, f, r).ToUnity(), PitchGeometry.GoalMouthPoint(1f, f, r).ToUnity(), GridColor);
-            }
-        }
-
-        void DrawPolyline(List<NVector3> points, Color color, float lift)
-        {
-            _scratch.Clear();
-            foreach (var p in points) _scratch.Add(p.ToUnity() + Vector3.up * lift);
-            DebugLines.Polyline(_scratch, color);
-        }
-
-        // Stage D: OnGUI runs at least twice per frame; the status string is rebuilt only when something shown changes.
-        string _statusText;
-        int _statusKey;
-
-        string StatusText(SetPieceConfig cfg)
-        {
-            bool indirectNow = SetPieceRules.IsIndirect(cfg.Type, cfg.KickPosition);
-            int key = (int)cfg.Type;
-            key = key * 31 + (indirectNow ? 1 : 0);
-            key = key * 31 + (int)_sequence.Phase;
-            key = key * 31 + (int)cfg.Style;
-            key = key * 31 + Mathf.RoundToInt(cfg.Speed);
-            key = key * 31 + Mathf.RoundToInt(cfg.SideSpin);
-            key = key * 31 + (int)Mode;
-            key = key * 31 + (_status != null ? _status.GetHashCode() : 0);
-            if (_statusText != null && key == _statusKey) return _statusText;
-            _statusKey = key;
-            string mode = Mode == InputMode.Placing ? "click the pitch to place the ball"
-                        : Mode == InputMode.Targeting ? "click the goal mouth (Shift = exact)" + (cfg.Type == SetPieceType.Corner ? " or the box (cross)" : "")
-                        : "P place · G target · X kick · V height · arrows power/curve";
-            string indirect = indirectNow ? " (indirect)" : "";
-            _statusText = $"{cfg.Type}{indirect} · {_sequence.Phase} · {cfg.Style} {cfg.Speed:F0} m/s, curve {cfg.SideSpin:F0}" +
-                          (string.IsNullOrEmpty(_status) ? "" : $" · {_status}") + $"\n{mode}";
-            return _statusText;
-        }
-
-        void OnGUI()
-        {
-            if (!showStatus || Config == null) return;
-            var cfg = Config;
-            string text = StatusText(cfg);
-            var rect = new Rect(Screen.width * 0.5f - 260f, Screen.height - 64f, 520f, 48f);
-            GUI.Box(rect, GUIContent.none);
-            GUI.Label(new Rect(rect.x + 8f, rect.y + 4f, rect.width - 16f, rect.height - 8f), text);
         }
     }
 }
