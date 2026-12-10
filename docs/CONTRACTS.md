@@ -143,7 +143,9 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   `LevelIndex`, `CurrentLevel`, `ShotIndex`, `ShotsLeft`, `TargetGoals`; `StartRun()`, `BeginShots()`,
   `SetShotPhase(RunUp|Flight)`, `ReportShot(ShotResult)`, `Continue()`, `ReturnToMenu()`; events `PhaseChanged(old, new)`,
   `ShotResolved(result)`, `LevelCompleted(level)`, `LevelFailed(level, livesLeft)`, `GameOver(totalGoals)`.
-  Failing a level target costs one life and restarts the level; 0 lives = game over.
+  Every shot of a level is played; the attempt is decided after its last shot (`IsTargetReached` / `IsTargetLost`
+  tell early how it will end). Failing a level target costs one life and restarts the level; 0 lives = game over.
+  `LevelDefinition.MaxWallPlayers` = `FreeKickWall.MaxPlayers` (6).
 - `ShotResult { Outcome (ShotOutcome), GoalMouthUv, IsGoal }`, `ShotResult.Goal(uv)`, `ShotResult.Miss(outcome)`.
 - `LevelDefinition` (`Id`, `Title`, `Type`, `Corner`, `BallPosition`, `ShotsAllowed`, `Target`, `WallPlayers`,
   `Goalkeeper`, `KeeperSkill`, `KeeperReaction`, `WindSpeed`, `WindDirectionDegrees`, `Validate()`),

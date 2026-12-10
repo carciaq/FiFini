@@ -123,9 +123,9 @@ namespace Fifini.Core.Tests
             Assert.True(cfg.GoalkeeperEnabled);
             Assert.Equal(CornerSide.NegativeX, cfg.Corner);
 
-            level.WallPlayers = LevelDefinition.MaxWallPlayers;   // more than the wall supports: clamped
+            level.WallPlayers = LevelDefinition.MaxWallPlayers + 3;   // more than the wall supports: clamped
             LevelShotTuning.ApplySetPiece(cfg, level);
-            Assert.Equal(System.Math.Min(LevelDefinition.MaxWallPlayers, FreeKickWall.MaxPlayers), cfg.WallPlayers);
+            Assert.Equal(FreeKickWall.MaxPlayers, cfg.WallPlayers);
         }
 
         [Fact]

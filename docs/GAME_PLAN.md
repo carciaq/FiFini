@@ -62,6 +62,7 @@ net sleep when the ball is far, and makes sure a slow frame can never trigger th
 - "Score in the highlighted zone" (top corner glows; a goal elsewhere doesn't count for the target)
 
 Every goal adds 1 to the score, whether or not the level target is met.
+**Every shot of a level is played** (extra goals keep scoring); the target is checked after the last shot.
 Failing a level target costs **1 life** and the level restarts. 0 lives = game over screen → new run.
 Levels are data (`LevelDefinition`): set-piece type, ball position, shots allowed, goals needed,
 optional target zone, wall size, keeper skill, wind.
