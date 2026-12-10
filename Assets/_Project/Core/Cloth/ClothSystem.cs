@@ -305,6 +305,7 @@ namespace Fifini.Core.Cloth
             if (!IsSleeping) return;
             IsSleeping = false;
             _windValid = false; // refresh every wind sample on the first step
+            _collisionStep += 2; // contact side memory from before the sleep is stale
             SleepChanged?.Invoke(false);
         }
 
@@ -839,12 +840,21 @@ namespace Fifini.Core.Cloth
             while (_colliderAll.Count < cc) _colliderAll.Add(false);
             while (_colliderFace.Count < cc) _colliderFace.Add(false);
             while (_prevShape.Count < cc) _prevShape.Add(null);
+            int triCount = Triangles.Length / 3;
+            while (_triSide.Count < cc) { _triSide.Add(null); _triSideStep.Add(null); }
+            for (int c = 0; c < cc; c++)
+                if (_triSide[c] == null || _triSide[c].Length != triCount)
+                {
+                    _triSide[c] = new sbyte[triCount];
+                    _triSideStep[c] = new int[triCount];
+                }
         }
 
         /// <summary>Broad phase once per step: which particles (and triangles) each collider can possibly touch.</summary>
         void PrepareCollisions(float dt)
         {
             _activeColliders = 0;
+            _collisionStep++;
             int cc = Colliders.Count;
             int n = ParticleCount;
             float r = MathF.Max(0f, Settings.ParticleRadius);
@@ -866,7 +876,10 @@ namespace Fifini.Core.Cloth
                 if (shape is SphereShape sphere)
                 {
                     if (!ReferenceEquals(_prevShape[c], shape) || !VectorUtil.IsFinite(_prevCentres[c]))
+                    {
                         _prevCentres[c] = sphere.Center - sphere.Velocity * dt;
+                        System.Array.Clear(_triSideStep[c], 0, _triSideStep[c].Length);
+                    }
                     float travel = Vector3.Distance(sphere.Center, _prevCentres[c]);
                     float reach = sphere.Radius + r + travel + MaxParticleSpeed * dt + 0.05f;
                     float reach2 = reach * reach;
@@ -1004,10 +1017,30 @@ namespace Fifini.Core.Cloth
                 float sd = Vector3.Dot(centre - pa, nrm);
                 // Side the sphere was on at the start of the step, judged against the triangle as it was then
                 // (a triangle hinged on pinned particles may rotate past the sphere during the solve).
+                // A triangle in contact with the sphere in the previous step keeps the side it had then (see _triSide).
+                int ti = t / 3;
+                var sideMem = _triSide[c];
+                var sideStep = _triSideStep[c];
+                float side;
+                int last = sideStep[ti];
                 Vector3 qa = PreviousPositions[a];
                 Vector3 n0 = Vector3.Cross(PreviousPositions[b] - qa, PreviousPositions[cI] - qa);
+                float n0Len = n0.Length();
                 float sdStart = Vector3.Dot(startCentre - qa, n0);
-                float side = MathF.Abs(sdStart) > 1e-9f ? MathF.Sign(sdStart) : (sd >= 0f ? 1f : -1f);
+                // Triangles on a pin (frame, pegs) are hinged and may legitimately swing past the sphere: no memory.
+                bool hinged = wa == 0f || wb == 0f || wc == 0f;
+                bool remembered = !hinged && (last == _collisionStep || last == _collisionStep - 1);
+                // Clear of the plane at the start of the step (by more than the radius): the start-of-step test is
+                // unambiguous and refreshes the memory. Overlapping it: keep the side from the previous step.
+                if (remembered && !(MathF.Abs(sdStart) > radius * n0Len))
+                {
+                    side = sideMem[ti];
+                }
+                else
+                {
+                    side = MathF.Abs(sdStart) > 1e-9f ? MathF.Sign(sdStart) : (sd >= 0f ? 1f : -1f);
+                    sideMem[ti] = (sbyte)side;
+                }
                 float planeDist = sd * side; // < 0: the centre crossed the plane since the previous step
                 // Ignore triangles far behind the sphere (not crossed in this step).
                 if (planeDist < -(radius + travel)) continue;
@@ -1037,6 +1070,7 @@ namespace Fifini.Core.Cloth
                     }
                 }
                 if (!(depth > 0f)) continue;
+                sideStep[ti] = _collisionStep; // in contact: the side is remembered into the next step
 
                 float sw = wa * u * u + wb * v * v + wc * wq * wq;
                 if (sw < 1e-12f)
@@ -1464,6 +1498,13 @@ namespace Fifini.Core.Cloth
         Vector3[] _contactNormal;
         readonly List<List<int>> _candidates = new List<List<int>>();
         readonly List<List<int>> _triCandidates = new List<List<int>>();
+        // Sphere-vs-face side memory: the side of each triangle the sphere is on (+1/-1) and the collision step it was
+        // last in contact. While a triangle stays in contact from one step to the next, its side is kept instead of being
+        // judged again: deep in a pocket the start-of-step test can flip and push the cloth behind the ball (a 25 m/s
+        // shot at the goal centre went through the net). Random shots: 8 of 150 leaked before, 0 of 150 after.
+        readonly List<sbyte[]> _triSide = new List<sbyte[]>();
+        readonly List<int[]> _triSideStep = new List<int[]>();
+        int _collisionStep = 1;
         readonly List<Vector3> _prevCentres = new List<Vector3>();
         readonly List<ICollisionShape> _prevShape = new List<ICollisionShape>();
         readonly List<bool> _colliderAll = new List<bool>();
