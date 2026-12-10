@@ -87,8 +87,8 @@ half3 FifiniGrassAdditionalLights(half3 albedo, half3 N, half3 V, float3 positio
         half3 L = (half3)(toLight * rsqrt(distSqr));
 
         float factor = distSqr * _FifiniGrassLightPosition[k].w;
-        float smooth = saturate(1.0 - factor * factor);
-        float atten = smooth * smooth / distSqr;
+        float smoothFalloff = saturate(1.0 - factor * factor);
+        float atten = smoothFalloff * smoothFalloff / distSqr;
 
         float spot = saturate(dot(_FifiniGrassLightDirection[k].xyz, (float3)L) * _FifiniGrassLightSpot[k].x
                               + _FifiniGrassLightSpot[k].y);
