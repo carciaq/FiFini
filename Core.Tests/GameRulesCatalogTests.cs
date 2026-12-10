@@ -90,6 +90,7 @@ namespace Fifini.Core.Tests
             for (int i = 1; i < Levels.Count; i++)
                 Assert.True(Stage(Levels[i]) >= Stage(Levels[i - 1]), $"{Levels[i].Id} comes too early");
             Assert.Equal(SetPieceType.Penalty, Levels[0].Type);
+            Assert.Equal(SetPieceType.FreeKick, Levels[1].Type);   // free kicks start at level 2
         }
 
         [Fact]

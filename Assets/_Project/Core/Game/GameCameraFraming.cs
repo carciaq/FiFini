@@ -87,6 +87,15 @@ namespace Fifini.Core.Game
         /// <summary>…but the ball never goes below this screen height.</summary>
         public float AimMinBallScreenY = 0.06f;
 
+        // ---- Aim at a free kick (higher, so the goal and keeper show above the wall; can be moved sideways) ----
+        /// <summary>Distance behind the ball, m.</summary>
+        public float FreeKickAimDistance = 5.5f;
+        /// <summary>The camera looks over this height at the wall (standing players + margin) down to the goal line, m.</summary>
+        public float FreeKickSightHeight = 1.95f;
+        public float FreeKickMinHeight = 2.4f, FreeKickMaxHeight = 5.5f;
+        /// <summary>How far the camera can swing around the ball to each side, degrees.</summary>
+        public float FreeKickMaxPan = 35f;
+
         // ---- Flight (follows the ball) ----
         /// <summary>Follow distance behind the ball along the shot axis, m (before smoothing lag).</summary>
         public float FlightDistance = 5.5f;
@@ -182,7 +191,50 @@ namespace Fifini.Core.Game
             pos.Y = height;
             pos = bounds.Clamp(pos);
 
-            // Pitch: ball at AimBallScreenY, crossbar at most at AimCrossbarScreenY, ball never below AimMinBallScreenY.
+            return AimFrom(pos, d, ballCentre, s);
+        }
+
+        /// <summary>
+        /// The aim camera of a free kick: high enough to see the goal down to the goal line over the wall, swung around the
+        /// ball by <paramref name="panDegrees"/> (+ = to the kicker's right, limited to
+        /// <see cref="GameCameraSettings.FreeKickMaxPan"/>). It looks between the ball and the goal centre, so both stay in
+        /// frame.
+        /// </summary>
+        public static GameCameraPose FreeKickAimPose(Vector3 ball, float panDegrees, GameCameraSettings s = null, GameCameraBounds bounds = null)
+        {
+            s ??= new GameCameraSettings();
+            bounds ??= GameCameraBounds.Default;
+            if (!float.IsFinite(panDegrees)) panDegrees = 0f;
+            float pan = System.Math.Clamp(panDegrees, -s.FreeKickMaxPan, s.FreeKickMaxPan) * (MathF.PI / 180f);
+
+            var ballCentre = new Vector3(ball.X, MathF.Max(ball.Y, s.BallRadius), ball.Z);
+            Vector3 d = AimAxis(ball);
+            var right = new Vector3(d.Z, 0f, -d.X);
+            Vector3 pos = new Vector3(ball.X, 0f, ball.Z) + (right * MathF.Sin(pan) - d * MathF.Cos(pan)) * s.FreeKickAimDistance;
+
+            // Line of sight from the camera over the wall to the foot of the goal.
+            float toGoal = new Vector2(ball.X, ball.Z).Length(), behindWall = MathF.Max(1f, toGoal - PitchGeometry.WallDistance);
+            pos.Y = System.Math.Clamp(s.FreeKickSightHeight * (s.FreeKickAimDistance + toGoal) / behindWall,
+                                      s.FreeKickMinHeight, s.FreeKickMaxHeight);
+            pos = bounds.Clamp(pos);
+
+            Vector3 toBall = ballCentre - pos, toCentre = -pos;
+            toBall.Y = 0f;
+            toCentre.Y = 0f;
+            Vector3 look = Vector3.Normalize(toBall) + Vector3.Normalize(toCentre);
+            return AimFrom(pos, look.LengthSquared() > 1e-6f ? Vector3.Normalize(look) : d, ballCentre, s);
+        }
+
+        /// <summary>The aim camera of <paramref name="level"/>: <see cref="FreeKickAimPose"/> for free kicks (with the
+        /// sideways swing), <see cref="AimPose"/> for the rest.</summary>
+        public static GameCameraPose LevelAimPose(LevelDefinition level, Vector3 ball, float panDegrees = 0f,
+                                                  GameCameraSettings s = null, GameCameraBounds bounds = null) =>
+            level != null && level.Type == SetPieceType.FreeKick ? FreeKickAimPose(ball, panDegrees, s, bounds) : AimPose(ball, s, bounds);
+
+        /// <summary>Pitches a camera at <paramref name="pos"/> looking along the ground direction <paramref name="d"/>: ball
+        /// at AimBallScreenY, crossbar at most at AimCrossbarScreenY, ball never below AimMinBallScreenY.</summary>
+        static GameCameraPose AimFrom(Vector3 pos, Vector3 d, Vector3 ballCentre, GameCameraSettings s)
+        {
             float v = s.AimVerticalFov * (MathF.PI / 180f);
             float alongBall = MathF.Max(Vector3.Dot(ballCentre - pos, d), 0.05f);
             float alongGoal = MathF.Max(Vector3.Dot(-pos, d), alongBall + 0.1f);

@@ -58,6 +58,8 @@ namespace Fifini.Runtime.SetPieces
         ShotRequest _request;
 
         KeeperDecision _decision;
+        float _contactTime;
+        bool _wallReaction;
         bool _keeperActive, _parryPending;
         float _jumpStart = float.NaN;
         int _kickCount;
@@ -342,19 +344,13 @@ namespace Fifini.Runtime.SetPieces
             _keeperActive = cfg.GoalkeeperEnabled && Alive(_keeper);
             _parryPending = false;
             _decision = default;
+            _contactTime = time;
+            _wallReaction = false;
             if (_keeperActive)
             {
                 _decision = _brain.Decide(sim.State, sim.Params, sim.Environment, time, cfg.GoalkeeperSkill,
                                           cfg.GoalkeeperReaction, seed * 7919 + _kickCount, _host.Clock.FixedDt);
-                _parryPending = _decision.WillSave;
-                _keeper.Dive(new KeeperDiveCommand
-                {
-                    Action = _decision.Action,
-                    Intercept = _decision.Intercept.ToUnity(),
-                    StartTime = time + _decision.StartDelay,
-                    ArriveTime = time + _decision.StartDelay + _decision.MoveDuration,
-                    WillSave = _decision.WillSave,
-                });
+                CommandKeeper();
             }
 
             // The wall jumps as the ball is struck.
@@ -382,6 +378,15 @@ namespace Fifini.Runtime.SetPieces
 
             if (_sequence.Phase != SequencePhase.Flight && _sequence.Phase != SequencePhase.Contact) return;
 
+            // Off the wall: the ball has a new path, so the keeper plans again unless he is already diving.
+            if (_keeperActive && !_wallReaction && _tracker.HitWall && !_tracker.Decided)
+            {
+                _wallReaction = true;
+                if (_brain.ReactToDeflection(ref _decision, sim.State, sim.Params, sim.Environment, time, time - _contactTime,
+                                             Config.GoalkeeperSkill, seed * 7919 + _kickCount + 31, _host.Clock.FixedDt))
+                    CommandKeeper();
+            }
+
             // Keeper save: the ball reaches the keeper's plane at the planned crossing.
             if (_keeperActive && _parryPending && sim.State.Velocity.Z < 0f && sim.State.Position.Z <= _brain.LineZ + 0.15f)
             {
@@ -400,6 +405,20 @@ namespace Fifini.Runtime.SetPieces
             var outcome = _tracker.Update(_prevBall, sim.State.Position, sim.State.Velocity, sim.OnGround);
             _prevBall = sim.State.Position;
             if (outcome != ShotOutcome.None) _sequence.ReportOutcome(outcome, time);
+        }
+
+        /// <summary>Sends the current keeper decision to the keeper actor.</summary>
+        void CommandKeeper()
+        {
+            _parryPending = _decision.WillSave;
+            _keeper.Dive(new KeeperDiveCommand
+            {
+                Action = _decision.Action,
+                Intercept = _decision.Intercept.ToUnity(),
+                StartTime = _contactTime + _decision.StartDelay,
+                ArriveTime = _contactTime + _decision.StartDelay + _decision.MoveDuration,
+                WillSave = _decision.WillSave,
+            });
         }
 
         void OnBallBounced(NVector3 point, NVector3 normal, float speed)

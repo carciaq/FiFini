@@ -2,6 +2,7 @@ using Fifini.Core.Game;
 using Fifini.Runtime.Stadium;
 using Unity.Cinemachine;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using NVector3 = System.Numerics.Vector3;
 
 namespace Fifini.Runtime.Game
@@ -12,7 +13,10 @@ namespace Fifini.Runtime.Game
     /// <list type="bullet">
     /// <item>Menu, LevelIntro, LevelComplete, LevelFailed, GameOver → Overview (slow swing around the goal end).</item>
     /// <item>Aim, RunUp → Aim: static, behind the ball on the goal → ball line, re-framed every time Aim starts
-    /// (<see cref="GameCameraFraming.AimPose"/>). Cut when the next shot is set up, short blend from the Overview.</item>
+    /// (<see cref="GameCameraFraming.LevelAimPose"/>). Cut when the next shot is set up, short blend from the Overview.
+    /// In a free kick it can be moved sideways around the ball: A / D or the arrow keys, or drag with the mouse anywhere but
+    /// on the ball (<see cref="GameCameraFraming.FreeKickAimPose"/>). The drawn line is read through the camera as it is, so
+    /// aiming works from every side.</item>
     /// <item>Flight → Flight: follows the ball with smoothing, never nearer the goal line than 2 m.</item>
     /// <item>Result → Goal (behind the net, side of the entry point) if the shot was a goal, otherwise stays on Flight.</item>
     /// </list>
@@ -36,6 +40,13 @@ namespace Fifini.Runtime.Game
         [SerializeField] float aimFov = 45f;
         [Tooltip("Re-frame the aim camera if the resting ball is this far from where it was framed, m.")]
         [SerializeField] float reframeDistance = 0.3f;
+
+        [Header("Free kick: move the view sideways")]
+        [Tooltip("Degrees per second with A / D or the arrow keys.")]
+        [SerializeField] float panKeySpeed = 45f;
+        [Tooltip("Degrees for a mouse drag of one screen height.")]
+        [SerializeField] float panDragDegrees = 60f;
+        [SerializeField] float panSmooth = 0.1f;
 
         [Header("Flight")]
         [SerializeField] float flightDistance = 5.5f;
@@ -68,6 +79,10 @@ namespace Fifini.Runtime.Game
         Vector3 _flightAxis = Vector3.back;
         Vector3 _flightPos, _flightPosVel, _flightLook, _flightLookVel;
 
+        float _pan, _panTarget, _panVel;   // degrees, + = camera to the kicker's right
+        bool _panDragging;
+        float _panPointerX;
+
         SwipeShotInput _swipe;
         float _nextBallSearch;
 
@@ -78,7 +93,8 @@ namespace Fifini.Runtime.Game
 
         /// <summary>True when the Aim camera is live and its blend in has finished: the swipe context
         /// (<see cref="SwipeShotInput.BuildContext"/>) is stable. The director may gate input on it.</summary>
-        public bool AimSettled => _shot == Shot.Aim && Time.unscaledTime >= _aimSettledAt;
+        public bool AimSettled => _shot == Shot.Aim && Time.unscaledTime >= _aimSettledAt
+                                  && Mathf.Abs(_pan - _panTarget) < 0.3f;
 
         public GameCameraSettings Settings => _settings;
 
@@ -188,6 +204,7 @@ namespace Fifini.Runtime.Game
                     break;
                 default: // Menu, LevelIntro, LevelComplete, LevelFailed, GameOver
                     _lastWasGoal = false;
+                    _pan = _panTarget = _panVel = 0f;   // the side is kept between the shots of a level only
                     ShowOverview(instant);
                     break;
             }
@@ -243,7 +260,7 @@ namespace Fifini.Runtime.Game
         void FrameAim(Vector3 ballPos)
         {
             _aimBall = ballPos;
-            var pose = GameCameraFraming.AimPose(ToNumerics(ballPos), _settings, _bounds);
+            var pose = GameCameraFraming.LevelAimPose(_session?.CurrentLevel, ToNumerics(ballPos), _pan, _settings, _bounds);
             Vector3 pos = ToUnity(pose.Position);
             Place(Cam(Shot.Aim), pos, pos + ToUnity(pose.Forward) * 10f, pose.VerticalFov, warp: true);
         }
@@ -269,12 +286,63 @@ namespace Fifini.Runtime.Game
                     PlaceOverview();
                     break;
                 case Shot.Aim:
+                    UpdatePan();
                     ReframeIfBallMoved();
                     break;
                 case Shot.Flight:
                     UpdateFlight();
                     break;
             }
+        }
+
+        void UpdatePan()
+        {
+            if (_session == null || _session.Phase != GamePhase.Aim || (_director != null && _director.Paused)
+                || _session.CurrentLevel == null || _session.CurrentLevel.Type != Fifini.Core.SetPieces.SetPieceType.FreeKick)
+            {
+                _panDragging = false;
+                return;
+            }
+            if (_swipe == null) _swipe = FindAnyObjectByType<SwipeShotInput>();
+            if (_swipe != null && _swipe.IsDragging)
+            {
+                // Never move under a line being drawn.
+                _panDragging = false;
+                _panTarget = _pan;
+                _panVel = 0f;
+                return;
+            }
+
+            float dt = Time.unscaledDeltaTime;
+            var keys = Keyboard.current;
+            if (keys != null)
+            {
+                if (keys.aKey.isPressed || keys.leftArrowKey.isPressed) _panTarget -= panKeySpeed * dt;
+                if (keys.dKey.isPressed || keys.rightArrowKey.isPressed) _panTarget += panKeySpeed * dt;
+            }
+            var pointer = Pointer.current;
+            if (pointer != null)
+            {
+                Vector2 at = pointer.position.ReadValue();
+                if (pointer.press.wasPressedThisFrame && (_swipe == null || !_swipe.IsOnBall(at)))
+                {
+                    _panDragging = true;
+                    _panPointerX = at.x;
+                }
+                else if (!pointer.press.isPressed) _panDragging = false;
+                if (_panDragging)
+                {
+                    // The picture follows the pointer.
+                    _panTarget -= (at.x - _panPointerX) / Mathf.Max(1, Screen.height) * panDragDegrees;
+                    _panPointerX = at.x;
+                }
+            }
+            _panTarget = Mathf.Clamp(_panTarget, -_settings.FreeKickMaxPan, _settings.FreeKickMaxPan);
+
+            float before = _pan;
+            _pan = Mathf.SmoothDamp(_pan, _panTarget, ref _panVel, panSmooth, Mathf.Infinity, dt);
+            if (Mathf.Abs(_pan - _panTarget) < 0.02f) { _pan = _panTarget; _panVel = 0f; }
+            if (_pan != before) FrameAim(_aimBall);
         }
 
         // The director may place the ball after announcing Aim: follow it while it rests, never during a swipe.

@@ -78,6 +78,58 @@ namespace Fifini.Core.Tests
                 Assert.True(GameCameraFraming.IsInView(pose, c, Aspect, 0.02f), $"{id}: goal corner {c} out of frame {GameCameraFraming.ViewportPoint(pose, c, Aspect)}");
         }
 
+        public static IEnumerable<object[]> FreeKicks()
+        {
+            foreach (var level in LevelCatalog.CreateAll())
+                if (level.Type == SetPieceType.FreeKick)
+                    foreach (float pan in new[] { -35f, -18f, 0f, 18f, 35f }) yield return new object[] { level.Id, pan };
+        }
+
+        [Theory]
+        [MemberData(nameof(FreeKicks))]
+        public void FreeKickAim_ShowsBallGoalAndKeeperFromEverySide(string id, float pan)
+        {
+            var level = LevelCatalog.CreateAll().Find(l => l.Id == id);
+            var pose = GameCameraFraming.LevelAimPose(level, level.BallPosition, pan);
+            Assert.True(GameCameraBounds.Default.Contains(pose.Position), $"{id}: {pose.Position}");
+            foreach (float aspect in new[] { 16f / 10f, Aspect })
+            {
+                Assert.True(GameCameraFraming.IsInView(pose, BallCentre(level.BallPosition), aspect, 0.04f), $"{id} {pan}: ball out of frame");
+                foreach (var c in GoalMouthCorners)
+                {
+                    Assert.True(GameCameraFraming.IsInView(pose, c, aspect, 0.04f), $"{id} {pan}: goal corner {c} out of frame");
+                    Vector3 vp = GameCameraFraming.ViewportPoint(pose, c, aspect);
+                    Assert.True(vp.Y > 0.5f, $"{id} {pan}: the goal reaches down to the level panel ({vp})");
+                }
+            }
+
+            // Nobody in the (standing) wall hides the goal mouth or the keeper, from head to feet.
+            var wall = new FreeKickWall();
+            wall.Layout(level.BallPosition, level.WallPlayers);
+            for (float x = -3.6f; x <= 3.61f; x += 0.6f)
+                for (float y = 0.1f; y <= 2.4f; y += 0.46f)
+                {
+                    var target = new Vector3(x, y, 0.3f);
+                    for (int i = 1; i < 400; i++)
+                    {
+                        Vector3 p = Vector3.Lerp(pose.Position, target, i / 400f);
+                        foreach (var player in wall.Shapes)
+                            Assert.False(player.Intersect(p, 0.01f, out _, out _), $"{id} {pan}: the wall hides {target}");
+                    }
+                }
+        }
+
+        [Fact]
+        public void FreeKickAim_MovesToTheAskedSideAndIsLimited()
+        {
+            var ball = new Vector3(0f, 0f, 24f);
+            Assert.True(GameCameraFraming.FreeKickAimPose(ball, 20f).Position.X < -1f);    // the kicker's right is −X
+            Assert.True(GameCameraFraming.FreeKickAimPose(ball, -20f).Position.X > 1f);
+            Assert.Equal(0f, GameCameraFraming.FreeKickAimPose(ball, 0f).Position.X, 3);
+            Assert.Equal(GameCameraFraming.FreeKickAimPose(ball, 35f).Position, GameCameraFraming.FreeKickAimPose(ball, 90f).Position);
+            Assert.Equal(GameCameraFraming.FreeKickAimPose(ball, 0f).Position, GameCameraFraming.FreeKickAimPose(ball, float.NaN).Position);
+        }
+
         [Fact]
         public void Aim_Report()
         {
