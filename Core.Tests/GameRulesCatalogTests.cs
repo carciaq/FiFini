@@ -115,6 +115,20 @@ namespace Fifini.Core.Tests
         }
 
         [Fact]
+        public void TheLastFreeKicksUseTheFullWall()
+        {
+            Assert.Contains(Levels, l => l.Type == SetPieceType.FreeKick && l.WallPlayers == LevelDefinition.MaxWallPlayers);
+        }
+
+        [Fact]
+        public void EveryLevelLeavesRoomForAMiss()
+        {
+            // Every shot is played and the target is checked after the last one: one miss never fails a level on its own.
+            foreach (LevelDefinition l in Levels)
+                Assert.True(l.ShotsAllowed > l.Target.GoalsNeeded, $"{l.Id}: {l.Target.GoalsNeeded} of {l.ShotsAllowed} leaves no room for a miss");
+        }
+
+        [Fact]
         public void CornersAreWindy()
         {
             float maxPenaltyWind = 0f;

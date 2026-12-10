@@ -95,8 +95,8 @@ namespace Fifini.Core.Game
     /// still reaches the limit. Penalties (11 m) keep the defaults exactly.</para>
     /// <para><b>Corners</b>: from the corner arc the ball travels ~34 m almost parallel to the goal line and has to
     /// bend back across it inside a 7.3 m window: with the defaults under 1% of the intent space scores. On top of the
-    /// narrow aim, corners get stronger side spin with a higher spin-ratio cap (an arcade inswinger) and a lower top
-    /// launch angle. Numbers: <c>GameFlowTuningTests</c> prints the sweep for every catalog level.</para>
+    /// narrow aim, corners get stronger side spin with a higher spin-ratio cap (an arcade inswinger), a lower top
+    /// launch angle and (G3c) an even finer aim range (<see cref="CornerMaxAimAngleDegrees"/>). Numbers: <c>GameFlowTuningTests</c> prints the sweep for every catalog level.</para>
     /// </summary>
     public static class LevelShotTuning
     {
@@ -104,8 +104,12 @@ namespace Fifini.Core.Game
         public const float ReferenceDistance = PitchGeometry.PenaltySpotDistance;
         /// <summary>Smallest aim range either side of the camera's forward, degrees.</summary>
         public const float MinMaxAimAngleDegrees = 12f;
-        /// <summary>Side spin at |Curve| = 1 for corners, rad/s (default 55).</summary>
-        public const float CornerMaxSideSpin = 90f;
+        /// <summary>Side spin at |Curve| = 1 for corners, rad/s (default 55; G3c: 90 → 100, the launch model's limit).</summary>
+        public const float CornerMaxSideSpin = 100f;
+        /// <summary>Aim range for corners, degrees (G3c). From the corner arc the distance rule gives ~13°; a finer aim
+        /// (with the sensitivity scaled to it) puts more of the swipe range on curling shots that can go in.
+        /// Corners are the only set piece below <see cref="MinMaxAimAngleDegrees"/>.</summary>
+        public const float CornerMaxAimAngleDegrees = 10f;
         /// <summary>Spin-ratio cap for corners (default 0.4).</summary>
         public const float CornerMaxSpinRatio = 0.6f;
         /// <summary>Launch angle at Lift = 1 for corners, degrees (default 28): high lofted corners only clear the bar.</summary>
@@ -128,6 +132,11 @@ namespace Fifini.Core.Game
             }
             if (level.Type == SetPieceType.Corner)
             {
+                if (t.MaxAimAngleDegrees > CornerMaxAimAngleDegrees)
+                {
+                    t.AimSensitivity *= CornerMaxAimAngleDegrees / t.MaxAimAngleDegrees;
+                    t.MaxAimAngleDegrees = CornerMaxAimAngleDegrees;
+                }
                 t.MaxSideSpin = CornerMaxSideSpin;
                 t.MaxSpinRatio = CornerMaxSpinRatio;
                 t.MaxLaunchAngleDegrees = CornerMaxLaunchAngleDegrees;
