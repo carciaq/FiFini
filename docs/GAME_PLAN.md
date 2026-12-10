@@ -57,9 +57,9 @@ net sleep when the ball is far, and makes sure a slow frame can never trigger th
 
 **Level:** one set-piece situation + a target, for example:
 - "Score 2 of 3 penalties" (keeper difficulty grows with level)
-- "Score this free kick" (wall of 3–5, 18–30 m out)
+- "Score this free kick" (wall of 3–6, 18–30 m out)
 - "Score from a direct corner" (strong wind)
-- "Score in the highlighted zone" (top corner glows; a goal elsewhere doesn't count for the target)
+- "Score in the highlighted zone" (top corner, upper band or one side of the goal glows; a goal elsewhere doesn't count for the target)
 
 Every goal adds 1 to the score, whether or not the level target is met.
 **Every shot of a level is played** (extra goals keep scoring); the target is checked after the last shot.

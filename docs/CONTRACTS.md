@@ -162,6 +162,17 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   `Sweep(level, tuning, …) → ShotSweepResult { Total, Goals, ZoneGoals, GoalShare, ZoneShare }` (headless playability
   check). Aim range = 40° × 11 m / distance (min 12°, sensitivity scaled with it); corners also get more side spin
   (90 rad/s, spin ratio 0.6) and a 20° top launch angle. Penalties keep the G2a defaults.
+  (G3c) Corners: `CornerMaxAimAngleDegrees` = 10° (sensitivity scaled with it), `CornerMaxSideSpin` = 100 rad/s.
+- (G3c) `LevelPlayability.Estimate(level[, tuning], ball, grid…) → LevelPlayabilityResult { Total, OpenGoals, OpenZoneGoals,
+  PastWallGoals, ExpectedGoals, ExpectedZoneGoals; OpenGoalShare, OpenZoneShare, PastWallShare, GoalShare, ZoneShare }`,
+  `EstimateAll(levels)`, `WallJumpDelay`: the `Sweep` grid (same open-goal counts) plus the level's `FreeKickWall`
+  (runtime layout, jumping with `FreeKickWall.JumpProfile` from 0.05 s after contact; a touch = blocked) and
+  `GoalkeeperBrain.Decide` (reaction, dive reach/time, skill), each goal past the wall weighted by 1 − `SaveProbability`
+  (expected value, no seed). `ZoneShare` = what the level target needs. The goal frame is not modelled. The catalog's
+  bands are asserted in `Core.Tests/GameLevelPlayabilityTests.cs` (target share ≥ 4% × 0.25^(i/(n−1)), at most 1.3× easier
+  than the level before, last 4 harder than first 4, penalties ≤ 45%, corners ≥ 2%, zones ≥ 1%).
+- (G3c) `LevelCatalog` zone helpers: `TopCornerPositiveX`, `TopCornerNegativeX`, `NearPostHalfPositiveX`, `UpperBand`
+  (v ≥ 0.45), `HighSideNegativeX` (u ≤ 0.5, v ≥ 0.35).
 - Game cameras (G2d), pure math: `GameCameraFraming` (`AimAxis(ball)`, `WideFactor(ball)`, `AimPose(ball, settings, bounds)`,
   `FlightPose(ball, axis, …)`, `GoalPose(goalMouthUv, …)`, `OverviewPose(time, …)`, `ViewportPoint`, `IsInView`, `HorizontalFov`,
   `GoalCentre`), `GameCameraPose { Position, Forward, LookPoint, VerticalFov; LookingAt(...) }`,
@@ -236,6 +247,14 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   skipped during the benchmark; flash = runtime global Volume weight pulse), `GameCameraShake` (CM impulse sources; listeners on the
   rig's CM cameras), `GameAudio` (`Instance`, `Play(GameFeelSound)`, `PlayAt`, `PlayUiClick()`; clips from `Art/Audio/<name>.wav|ogg`,
   names in `GameFeelSynth.FileName`, synthesised placeholders when missing).
+- (G3c) Target zone: `GoalZoneVisual` (Runtime/Game/Zones, `Fifini.Runtime.Game`) draws a glowing panel over
+  `Session.CurrentLevel.Target.Zone` with the `Fifini/GoalZone` shader (`Rendering/Game/Zones/FifiniGoalZone.shader`,
+  URP unlit, transparent additive, both faces; material `FifiniGoalZone.mat`). Binds through `GameDirectorLocator`, refreshes
+  on `PhaseChanged` (visible while the level has a zone, hidden in Menu / GameOver, 0.25 s fade), pulses, flashes on a
+  `ShotResolved` goal that `GameSession.CountsForTarget`. Rectangle: `ZoneRect(zone, ballRadius)` — inner edges at
+  `PitchGeometry.GoalMouthPoint`, boundary edges extended to post / bar / ground; 0.08 m behind the goal line, no collider,
+  no shadows. Members: `Material`, `DepthBehindLine`, `Showing`, `Zone`, `Refresh()`.
+  World wind cue: the corner-flag cloth (no extra wind particles); G3a shows the wind in the HUD.
 
 ### Diagnostics (D) — `Fifini.Runtime.Diagnostics`
 - `DebugToggles.TestInputs` (gate for developer-only keys: on in the editor, off in builds unless `-fifiniDebug`;
@@ -258,6 +277,9 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   700–799 C1 · 800–899 C2 · 900–999 C3 · 1000–1099 D · 1100–1199 Game.
 - (G2c) Game · 1100 (`Editor/Game/GameSceneStep`): a "Game" object under Simulation with `SwipeShotInput` (ball, main
   camera) and `GameDirector` (ball, set-piece director, swipe input); the C2 · 800 set-piece director gets `AutoReset` off.
+- (G3c) Game · 1130 (`Editor/Game/ZonesSceneStep`): "Goal Zone" under the Goal root with `GoalZoneVisual` (+ MeshFilter,
+  MeshRenderer, shadows off, disabled until a zone level) and the material `Rendering/Game/Zones/FifiniGoalZone.mat`
+  (created once, reused on rebuilds). Range 1130–1139 is G3c's.
 - (G1a) Removed steps: B5 · 500 Shading (mode switch, wireframe overlay), B6 · 600 UI (control panel, timeline, HUD, replay
   controller), C3 · 950 Focus (focus director, info cards, focus cameras). The B2 ball step no longer adds
   `BallTestKick`, the C1 player step no longer adds `PlayerTestInput`, and the free-orbit / free-fly cameras and the
