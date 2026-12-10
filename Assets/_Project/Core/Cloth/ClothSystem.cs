@@ -28,6 +28,11 @@ namespace Fifini.Core.Cloth
     /// normals. Sphere colliders can also collide with triangle faces (<see cref="FaceCollisions"/>), which keeps a
     /// fast ball from slipping through the holes between particles of a coarse net.
     ///
+    /// Performance (G1b): a cloth at rest can sleep and skip its steps (<see cref="AllowSleep"/>); colliders that cannot
+    /// reach the particle bounds are culled before any per-particle work; normals can be computed once per rendered
+    /// frame (<see cref="RecomputeNormalsEachStep"/>, <see cref="EnsureNormals"/>) and <see cref="StateVersion"/> lets a
+    /// renderer skip unchanged meshes.
+    ///
     /// CONTRACT (see docs/CONTRACTS.md): public members here are used by Runtime (rendering), the replay
     /// recorder, set pieces and the player shirt. Workstream B1 owns the internals and may optimize them, but
     /// must keep these members and their meaning.
@@ -117,6 +122,15 @@ namespace Fifini.Core.Cloth
             RebuildSpringCache();
             ComputeMaxEdge();
             RecomputeNormals();
+            ComputeBounds();
+        }
+
+        /// <summary>Positions were replaced (reset, replay, transform): new version, new bounds, awake.</summary>
+        void AfterExternalChange()
+        {
+            StateVersion++;
+            ComputeBounds();
+            Wake();
         }
 
         // ---------- public state (read by renderers / debug views) ----------
@@ -140,8 +154,21 @@ namespace Fifini.Core.Cloth
         /// detected automatically, in-place edits are not).</summary>
         public List<Spring> Springs { get; } = new List<Spring>();
         public List<ICollisionShape> Colliders { get; } = new List<ICollisionShape>();
-        public ClothSettings Settings { get; set; }
-        public PhysicsEnvironment Environment { get; set; }
+
+        /// <summary>Material parameters. Assigning a different instance wakes a sleeping cloth.</summary>
+        public ClothSettings Settings
+        {
+            get => _settings;
+            set { if (!ReferenceEquals(_settings, value)) { _settings = value; Wake(); } }
+        }
+
+        /// <summary>Gravity, air and wind. Assigning a different instance wakes a sleeping cloth.</summary>
+        public PhysicsEnvironment Environment
+        {
+            get => _environment;
+            set { if (!ReferenceEquals(_environment, value)) { _environment = value; Wake(); } }
+        }
+
         public bool Enabled { get; set; } = true;
 
         /// <summary>Sphere colliders also collide with triangle faces (not only particles). Use for nets.</summary>
@@ -156,9 +183,143 @@ namespace Fifini.Core.Cloth
 
         /// <summary>
         /// Recompute <see cref="Normals"/> at the end of every step (default). Renderers that step several times per
-        /// frame may turn this off and call <see cref="RecomputeNormals"/> once per frame instead.
+        /// frame may turn this off and call <see cref="EnsureNormals"/> (or <see cref="RecomputeNormals"/>) once per
+        /// rendered frame instead; normals do not feed back into the simulation, so the motion is the same.
         /// </summary>
         public bool RecomputeNormalsEachStep { get; set; } = true;
+
+        /// <summary>
+        /// True when <see cref="Positions"/> changed since <see cref="Normals"/> were last computed (only possible with
+        /// <see cref="RecomputeNormalsEachStep"/> off, or after <see cref="NotifyPositionsChanged"/>).
+        /// </summary>
+        public bool NormalsDirty { get; private set; }
+
+        /// <summary>
+        /// Recomputes <see cref="Normals"/> if the positions changed since the last computation (see
+        /// <see cref="NormalsDirty"/>). Call once per rendered frame. Returns true if the normals were recomputed.
+        /// </summary>
+        public bool EnsureNormals()
+        {
+            if (!NormalsDirty) return false;
+            RecomputeNormals();
+            return true;
+        }
+
+        /// <summary>
+        /// Incremented whenever <see cref="Positions"/> change through this class (a simulated step, reset, replay read,
+        /// transform). It does not change while the cloth sleeps, so a renderer can skip re-uploading an unchanged mesh.
+        /// Code that writes <see cref="Positions"/> directly should call <see cref="NotifyPositionsChanged"/>.
+        /// </summary>
+        public int StateVersion { get; private set; }
+
+        /// <summary>
+        /// Tells the cloth that <see cref="Positions"/> / <see cref="PreviousPositions"/> were edited from outside:
+        /// bumps <see cref="StateVersion"/>, marks the normals dirty and wakes the cloth.
+        /// </summary>
+        public void NotifyPositionsChanged()
+        {
+            StateVersion++;
+            NormalsDirty = true;
+            ComputeBounds();
+            Wake();
+        }
+
+        /// <summary>
+        /// Axis-aligned bounds of the particles (minimum corner), updated every simulated step after integration
+        /// (before the constraints). Used for collider culling and the sleep/wake tests.
+        /// </summary>
+        public Vector3 BoundsMin { get; private set; }
+
+        /// <summary>Maximum corner of the particle bounds (see <see cref="BoundsMin"/>).</summary>
+        public Vector3 BoundsMax { get; private set; }
+
+        // ---------- sleeping ----------
+
+        /// <summary>
+        /// Lets the cloth fall asleep (default off). A sleeping cloth skips <see cref="Step"/> entirely (no forces,
+        /// constraints, collisions, events or normals; <see cref="Stepped"/> is not raised). It falls asleep when every
+        /// particle (pinned ones included) has moved slower than <see cref="SleepSpeedThreshold"/> for
+        /// <see cref="SleepDelay"/> seconds, no <see cref="KeepAwakeConditions"/> holds and no collider near it moves.
+        /// Falling asleep zeroes the particle velocities (the cloth is at rest).
+        ///
+        /// It wakes at the start of the next <see cref="Step"/>, before simulating it, when: a collider was added or
+        /// moved and is within <see cref="WakeDistance"/> (+ its speed × <see cref="WakeLookahead"/> for spheres) of the
+        /// bounds; a pin target moved; the wind at the cloth changed by more than <see cref="WakeWindChange"/> since it
+        /// fell asleep; a <see cref="KeepAwakeConditions"/> entry returns true; <see cref="Settings"/> or
+        /// <see cref="Environment"/> is replaced; or on <see cref="Wake"/>, <see cref="ResetToRest"/>,
+        /// <see cref="ReadState"/>, <see cref="ApplyRigidTransform"/>, <see cref="NotifyPositionsChanged"/>.
+        /// </summary>
+        public bool AllowSleep
+        {
+            get => _allowSleep;
+            set { _allowSleep = value; if (!value) Wake(); }
+        }
+
+        /// <summary>True while the cloth sleeps (see <see cref="AllowSleep"/>).</summary>
+        public bool IsSleeping { get; private set; }
+
+        /// <summary>Particles slower than this (m/s) count as at rest for sleeping. 2 cm/s is invisible at game distance.</summary>
+        public float SleepSpeedThreshold { get; set; } = 0.02f;
+
+        /// <summary>How long (s) the cloth must stay below <see cref="SleepSpeedThreshold"/> before it falls asleep.</summary>
+        public float SleepDelay { get; set; } = 0.5f;
+
+        /// <summary>A moving collider closer than this to the cloth's bounds (m, beyond the collider's radius) wakes it.</summary>
+        public float WakeDistance { get; set; } = 1f;
+
+        /// <summary>
+        /// Sphere colliders also wake the cloth if they will reach <see cref="WakeDistance"/> within this many seconds at
+        /// their current <see cref="SphereShape.Velocity"/> (a 30 m/s ball wakes the net ≈ 5 m before it).
+        /// </summary>
+        public float WakeLookahead { get; set; } = 0.15f;
+
+        /// <summary>
+        /// A sleeping cloth wakes when the wind at its bounds (centre and two opposite corners) differs from the wind
+        /// when it fell asleep by more than this (m/s). A flag in calm air sleeps and starts waving when the wind rises.
+        /// </summary>
+        public float WakeWindChange { get; set; } = 0.5f;
+
+        /// <summary>
+        /// The cloth may only fall asleep while the wind speed at the centre of its bounds is below this (m/s; default
+        /// unlimited). A light flag never comes fully to rest (it keeps twitching a few cm/s even in calm air), so the
+        /// corner flag uses a higher <see cref="SleepSpeedThreshold"/> together with this limit: it can only sleep in calm air.
+        /// </summary>
+        public float SleepMaxWindSpeed { get; set; } = float.PositiveInfinity;
+
+        /// <summary>
+        /// Extra conditions that keep the cloth awake (any returns true = stay / wake up). Evaluated once per step
+        /// while sleeping is allowed; keep them cheap and allocation-free.
+        /// </summary>
+        public List<Func<bool>> KeepAwakeConditions { get; } = new List<Func<bool>>();
+
+        /// <summary>Total number of steps skipped while sleeping (diagnostics).</summary>
+        public long SleptSteps { get; private set; }
+
+        /// <summary>Raised when the cloth falls asleep (true) or wakes up (false).</summary>
+        public event Action<bool> SleepChanged;
+
+        /// <summary>Wakes the cloth now (and restarts the <see cref="SleepDelay"/> timer if it was awake).</summary>
+        public void Wake()
+        {
+            _quietTime = 0f;
+            if (!IsSleeping) return;
+            IsSleeping = false;
+            _windValid = false; // refresh every wind sample on the first step
+            SleepChanged?.Invoke(false);
+        }
+
+        /// <summary>Puts the cloth to sleep now (velocities zeroed), regardless of its motion. Works without
+        /// <see cref="AllowSleep"/>; the wake conditions still apply.</summary>
+        public void Sleep()
+        {
+            if (IsSleeping) return;
+            Array.Copy(Positions, PreviousPositions, Positions.Length);
+            SnapshotColliders();
+            SampleSleepWind(_sleepWind, _sleepTime);
+            _quietTime = 0f;
+            IsSleeping = true;
+            SleepChanged?.Invoke(true);
+        }
 
         /// <summary>Safety limit on particle speed, m/s (keeps extreme settings from exploding).</summary>
         public float MaxParticleSpeed { get; set; } = 60f;
@@ -211,33 +372,26 @@ namespace Fifini.Core.Cloth
             var s = Settings ?? (Settings = new ClothSettings());
             if (Environment == null) Environment = new PhysicsEnvironment();
             int n = ParticleCount;
+            _sleepTime = time;
+
+            EnsureColliderBuffers();
+            if (IsSleeping)
+            {
+                if (!ShouldWake(dt, time))
+                {
+                    SleptSteps++;
+                    StorePreviousColliderState(); // keeps the swept sphere test exact on the first step after waking
+                    return;
+                }
+                Wake();
+            }
 
             if (_springCacheCount != Springs.Count) RebuildSpringCache();
             if (_tethersDirty) RebuildTethers();
             if (s.Density != _massDensity) RecomputeMasses();
-            EnsureColliderBuffers();
 
             ComputeAerodynamicForces(time, dt);
-
-            float damp = MathF.Max(0f, 1f - MathF.Max(0f, s.Damping) * dt);
-            float dt2 = dt * dt;
-            float maxStep = MathF.Max(0.1f, MaxParticleSpeed) * dt;
-            Vector3 g = Environment.Gravity;
-            for (int k = 0; k < n; k++)
-            {
-                if (InverseMass[k] == 0f)
-                {
-                    PreviousPositions[k] = Positions[k];
-                    Positions[k] = PinTargets[k];
-                    continue;
-                }
-                Vector3 x = Positions[k];
-                Vector3 v = (x - PreviousPositions[k]) * damp + (g + _forces[k] * InverseMass[k]) * dt2;
-                float len2 = v.LengthSquared();
-                if (len2 > maxStep * maxStep) v *= maxStep / MathF.Sqrt(len2);
-                PreviousPositions[k] = x;
-                Positions[k] = x + v;
-            }
+            Integrate(s, dt);
 
             PrepareCollisions(dt);
 
@@ -261,15 +415,259 @@ namespace Fifini.Core.Cloth
                 ReportContacts(dt);
             }
 
-            if (!AllFinite())
+            float maxMove2 = float.PositiveInfinity;
+            bool finite = _allowSleep ? FiniteAndMaxMove2(out maxMove2) : AllFinite();
+            if (!finite)
             {
                 RecoveryCount++;
                 ResetToRest();
+                maxMove2 = float.PositiveInfinity;
             }
 
+            StateVersion++;
             if (RecomputeNormalsEachStep) RecomputeNormals();
+            else NormalsDirty = true;
+            bool colliderMoving = _allowSleep && ColliderMovedNear(dt, true); // also refreshes the collider snapshot
+            bool quiet = _allowSleep && !colliderMoving && maxMove2 <= SleepMoveThreshold2(dt)
+                         && !AnyKeepAwake() && WindAllowsSleep(time);
             StorePreviousColliderState();
             Stepped?.Invoke(dt);
+
+            if (!_allowSleep || IsSleeping) return;
+            _quietTime = quiet ? _quietTime + dt : 0f;
+            if (_quietTime >= MathF.Max(0f, SleepDelay)) Sleep();
+        }
+
+        /// <summary>Verlet with damping and the speed limit; pinned particles jump to their targets. Updates the bounds.</summary>
+        void Integrate(ClothSettings s, float dt)
+        {
+            // Scalar code on purpose (see SolveSpringRange): Unity's Mono has no Vector3 intrinsics.
+            int n = ParticleCount;
+            float damp = MathF.Max(0f, 1f - MathF.Max(0f, s.Damping) * dt);
+            float dt2 = dt * dt;
+            float maxStep = MathF.Max(0.1f, MaxParticleSpeed) * dt;
+            float maxStep2 = maxStep * maxStep;
+            Vector3 g = Environment.Gravity;
+            float gx = g.X * dt2, gy = g.Y * dt2, gz = g.Z * dt2;
+            var pos = Positions; var prev = PreviousPositions; var w = InverseMass; var f = _forces; var pins = PinTargets;
+            float minX = float.PositiveInfinity, minY = float.PositiveInfinity, minZ = float.PositiveInfinity;
+            float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity, maxZ = float.NegativeInfinity;
+            for (int k = 0; k < n; k++)
+            {
+                ref Vector3 x = ref pos[k];
+                ref Vector3 xp = ref prev[k];
+                float wk = w[k];
+                if (wk == 0f)
+                {
+                    xp = x;
+                    x = pins[k];
+                }
+                else
+                {
+                    float fs = wk * dt2;
+                    float vx = (x.X - xp.X) * damp + gx + f[k].X * fs;
+                    float vy = (x.Y - xp.Y) * damp + gy + f[k].Y * fs;
+                    float vz = (x.Z - xp.Z) * damp + gz + f[k].Z * fs;
+                    float len2 = vx * vx + vy * vy + vz * vz;
+                    if (len2 > maxStep2)
+                    {
+                        float sc = maxStep / MathF.Sqrt(len2);
+                        vx *= sc; vy *= sc; vz *= sc;
+                    }
+                    xp = x;
+                    x.X += vx; x.Y += vy; x.Z += vz;
+                }
+                if (x.X < minX) minX = x.X; if (x.X > maxX) maxX = x.X;
+                if (x.Y < minY) minY = x.Y; if (x.Y > maxY) maxY = x.Y;
+                if (x.Z < minZ) minZ = x.Z; if (x.Z > maxZ) maxZ = x.Z;
+            }
+            BoundsMin = new Vector3(minX, minY, minZ);
+            BoundsMax = new Vector3(maxX, maxY, maxZ);
+        }
+
+        void ComputeBounds()
+        {
+            var pos = Positions;
+            Vector3 lo = pos[0], hi = pos[0];
+            for (int k = 1; k < pos.Length; k++) { lo = Vector3.Min(lo, pos[k]); hi = Vector3.Max(hi, pos[k]); }
+            BoundsMin = lo;
+            BoundsMax = hi;
+        }
+
+        // ---------- sleeping internals ----------
+        float SleepMoveThreshold2(float dt)
+        {
+            float v = MathF.Max(0f, SleepSpeedThreshold) * dt;
+            return v * v;
+        }
+
+        /// <summary>All positions finite, and the largest squared displacement of any particle in this step.</summary>
+        bool FiniteAndMaxMove2(out float maxMove2)
+        {
+            maxMove2 = 0f;
+            var pos = Positions; var prev = PreviousPositions;
+            for (int k = 0; k < pos.Length; k++)
+            {
+                Vector3 p = pos[k], q = prev[k];
+                float dx = p.X - q.X, dy = p.Y - q.Y, dz = p.Z - q.Z;
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (!float.IsFinite(d2)) return false; // NaN/∞ in either position
+                if (d2 > maxMove2) maxMove2 = d2;
+            }
+            return true;
+        }
+
+        bool WindAllowsSleep(float time)
+        {
+            float limit = SleepMaxWindSpeed;
+            if (float.IsPositiveInfinity(limit) || Environment.Wind == null) return true;
+            float speed = Environment.WindAt((BoundsMin + BoundsMax) * 0.5f, time).Length();
+            return speed < limit;
+        }
+
+        bool AnyKeepAwake()
+        {
+            var list = KeepAwakeConditions;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var c = list[i];
+                if (c != null && c()) return true;
+            }
+            return false;
+        }
+
+        bool ShouldWake(float dt, float time)
+        {
+            if (AnyKeepAwake()) return true;
+            var pos = Positions; var pins = PinTargets;
+            for (int k = 0; k < pos.Length; k++)
+            {
+                if (!_pinned[k]) continue;
+                Vector3 p = pos[k], q = pins[k];
+                float dx = p.X - q.X, dy = p.Y - q.Y, dz = p.Z - q.Z;
+                if (!(dx * dx + dy * dy + dz * dz <= PoseEpsilon2)) return true;
+            }
+            if (ColliderMovedNear(dt, false)) return true;
+            if (Environment.Wind != null)
+            {
+                SampleSleepWind(_wakeWind, time);
+                float lim = MathF.Max(0f, WakeWindChange);
+                for (int i = 0; i < 3; i++)
+                    if (!(Vector3.DistanceSquared(_wakeWind[i], _sleepWind[i]) <= lim * lim)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Wind at the centre and two opposite corners of the bounds.</summary>
+        void SampleSleepWind(Vector3[] dst, float time)
+        {
+            var env = Environment;
+            if (env == null || env.Wind == null) { dst[0] = dst[1] = dst[2] = Vector3.Zero; return; }
+            dst[0] = env.WindAt((BoundsMin + BoundsMax) * 0.5f, time);
+            dst[1] = env.WindAt(BoundsMin, time);
+            dst[2] = env.WindAt(BoundsMax, time);
+        }
+
+        const float PoseEpsilon2 = 1e-8f; // (0.1 mm)²
+
+        /// <summary>
+        /// True if a collider was added, replaced or moved since the snapshot and is within the wake distance of the
+        /// bounds. Static colliders (ground plane, flag pole) never keep the cloth awake. With
+        /// <paramref name="updateSnapshot"/> the snapshot becomes the current pose (called once per awake step).
+        /// </summary>
+        bool ColliderMovedNear(float dt, bool updateSnapshot)
+        {
+            bool result = false;
+            int cc = Colliders.Count;
+            for (int c = 0; c < cc && !result; c++)
+            {
+                var shape = Colliders[c];
+                if (shape == null) continue;
+                ColliderPose(shape, out Vector3 a, out Vector3 b, out float r);
+                bool moved = c >= _snapShape.Count || !ReferenceEquals(_snapShape[c], shape)
+                             || !(Vector3.DistanceSquared(a, _snapA[c]) <= PoseEpsilon2)
+                             || !(Vector3.DistanceSquared(b, _snapB[c]) <= PoseEpsilon2)
+                             || !(MathF.Abs(r - _snapR[c]) <= 1e-4f);
+                if (moved && ColliderNear(shape)) result = true;
+            }
+            if (updateSnapshot) SnapshotColliders();
+            return result;
+        }
+
+        void SnapshotColliders()
+        {
+            int cc = Colliders.Count;
+            while (_snapShape.Count < cc) { _snapShape.Add(null); _snapA.Add(default); _snapB.Add(default); _snapR.Add(0f); }
+            for (int c = 0; c < cc; c++)
+            {
+                var shape = Colliders[c];
+                _snapShape[c] = shape;
+                if (shape == null) continue;
+                ColliderPose(shape, out Vector3 a, out Vector3 b, out float r);
+                _snapA[c] = a; _snapB[c] = b; _snapR[c] = r;
+            }
+            for (int c = cc; c < _snapShape.Count; c++) _snapShape[c] = null;
+        }
+
+        static void ColliderPose(ICollisionShape shape, out Vector3 a, out Vector3 b, out float r)
+        {
+            switch (shape)
+            {
+                case SphereShape sphere: a = b = sphere.Center; r = sphere.Radius; return;
+                case CapsuleShape capsule: a = capsule.A; b = capsule.B; r = capsule.Radius; return;
+                case PlaneShape plane: a = plane.Normal; b = Vector3.Zero; r = plane.Offset; return;
+                default: a = b = Vector3.Zero; r = 0f; return; // unknown shapes: only adding/replacing counts as moving
+            }
+        }
+
+        bool ColliderNear(ICollisionShape shape)
+        {
+            float margin = MathF.Max(0f, WakeDistance) + MathF.Max(0f, Settings?.ParticleRadius ?? 0f);
+            switch (shape)
+            {
+                case SphereShape sphere:
+                {
+                    float reach = sphere.Radius + margin;
+                    float look = MathF.Max(0f, WakeLookahead);
+                    float speed = sphere.Velocity.Length();
+                    if (float.IsFinite(speed)) reach += speed * look;
+                    return DistanceToBounds2(sphere.Center) <= reach * reach;
+                }
+                case CapsuleShape capsule:
+                {
+                    Vector3 pad = new Vector3(capsule.Radius + margin);
+                    return BoxesOverlap(Vector3.Min(capsule.A, capsule.B) - pad, Vector3.Max(capsule.A, capsule.B) + pad);
+                }
+                case PlaneShape plane:
+                    return PlaneDistanceToBounds(plane) <= margin;
+                default:
+                    return true;
+            }
+        }
+
+        float DistanceToBounds2(Vector3 p)
+        {
+            Vector3 q = Vector3.Clamp(p, BoundsMin, BoundsMax);
+            float d2 = Vector3.DistanceSquared(p, q);
+            return float.IsNaN(d2) ? 0f : d2;
+        }
+
+        bool BoxesOverlap(Vector3 lo, Vector3 hi)
+        {
+            Vector3 bmin = BoundsMin, bmax = BoundsMax;
+            return !(lo.X > bmax.X || lo.Y > bmax.Y || lo.Z > bmax.Z || hi.X < bmin.X || hi.Y < bmin.Y || hi.Z < bmin.Z);
+        }
+
+        /// <summary>Smallest signed distance of the bounds' corners above the plane (≤ 0: the box touches or crosses it).</summary>
+        float PlaneDistanceToBounds(PlaneShape plane)
+        {
+            Vector3 nrm = plane.Normal;
+            // The corner of the box farthest against the normal.
+            float x = nrm.X >= 0f ? BoundsMin.X : BoundsMax.X;
+            float y = nrm.Y >= 0f ? BoundsMin.Y : BoundsMax.Y;
+            float z = nrm.Z >= 0f ? BoundsMin.Z : BoundsMax.Z;
+            float d = nrm.X * x + nrm.Y * y + nrm.Z * z - plane.Offset;
+            return float.IsNaN(d) ? float.NegativeInfinity : d;
         }
 
         static float IterationStiffness(float stiffness, int iterations)
@@ -462,8 +860,9 @@ namespace Fifini.Core.Cloth
                 _colliderAll[c] = false;
                 _colliderFace[c] = false;
                 if (shape == null) continue;
-                _activeColliders++;
 
+                // Cheap cull against the particle bounds: a collider that cannot reach any particle (or triangle
+                // centre, which lies inside the bounds) gets no candidates and costs no friction/contact work.
                 if (shape is SphereShape sphere)
                 {
                     if (!ReferenceEquals(_prevShape[c], shape) || !VectorUtil.IsFinite(_prevCentres[c]))
@@ -471,6 +870,9 @@ namespace Fifini.Core.Cloth
                     float travel = Vector3.Distance(sphere.Center, _prevCentres[c]);
                     float reach = sphere.Radius + r + travel + MaxParticleSpeed * dt + 0.05f;
                     float reach2 = reach * reach;
+                    float cullReach = FaceCollisions ? reach + _maxEdge : reach;
+                    if (!(DistanceToBounds2(sphere.Center) <= cullReach * cullReach) && float.IsFinite(cullReach)) continue;
+                    _activeColliders++;
                     for (int k = 0; k < n; k++)
                         if (InverseMass[k] != 0f && Vector3.DistanceSquared(Positions[k], sphere.Center) <= reach2)
                             cand.Add(k);
@@ -493,6 +895,8 @@ namespace Fifini.Core.Cloth
                     float reach = capsule.Radius + r + MaxParticleSpeed * dt + 0.05f;
                     Vector3 lo = Vector3.Min(capsule.A, capsule.B) - new Vector3(reach);
                     Vector3 hi = Vector3.Max(capsule.A, capsule.B) + new Vector3(reach);
+                    if (!BoxesOverlap(lo, hi)) continue;
+                    _activeColliders++;
                     for (int k = 0; k < n; k++)
                     {
                         if (InverseMass[k] == 0f) continue;
@@ -503,7 +907,10 @@ namespace Fifini.Core.Cloth
                 }
                 else
                 {
-                    _colliderAll[c] = true; // planes and unknown shapes: test every free particle
+                    // Planes and unknown shapes: test every free particle. A plane the bounds stay clear of is skipped.
+                    if (shape is PlaneShape plane && PlaneDistanceToBounds(plane) > r + MaxParticleSpeed * dt + 0.05f) continue;
+                    _activeColliders++;
+                    _colliderAll[c] = true;
                 }
             }
         }
@@ -760,37 +1167,50 @@ namespace Fifini.Core.Cloth
             bool refreshAll = !_windValid || WindRefreshSteps == 1;
             _windCursor = (_windCursor + 1) % WindRefreshSteps;
             _windValid = true;
-            for (int t = 0; t < tri.Length; t += 3)
+            int refresh = WindRefreshSteps, cursor = _windCursor;
+            float vScale = invDt / 3f;
+            var pos = Positions; var prev = PreviousPositions; var forces = _forces; var wind = _windCache;
+            // Scalar code on purpose (see SolveSpringRange): Unity's Mono has no Vector3 intrinsics.
+            for (int t = 0, ti = 0; t < tri.Length; t += 3, ti++)
             {
                 int a = tri[t], b = tri[t + 1], c = tri[t + 2];
-                Vector3 pa = Positions[a], pb = Positions[b], pc = Positions[c];
-                Vector3 cross = Vector3.Cross(pb - pa, pc - pa);
-                float twiceArea = cross.Length();
+                Vector3 pa = pos[a], pb = pos[b], pc = pos[c];
+                float ux = pb.X - pa.X, uy = pb.Y - pa.Y, uz = pb.Z - pa.Z;
+                float wx = pc.X - pa.X, wy = pc.Y - pa.Y, wz = pc.Z - pa.Z;
+                float cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx;
+                float twiceArea = MathF.Sqrt(cx * cx + cy * cy + cz * cz);
                 if (twiceArea < VectorUtil.Epsilon) continue;
-                Vector3 n = cross / twiceArea;
-                Vector3 centre = (pa + pb + pc) * (1f / 3f);
-                Vector3 vCloth = ((pa - PreviousPositions[a]) + (pb - PreviousPositions[b]) + (pc - PreviousPositions[c]))
-                                 * (invDt / 3f);
-                int ti = t / 3;
-                if (refreshAll || (ti % WindRefreshSteps) == _windCursor) _windCache[ti] = env.WindAt(centre, time);
-                Vector3 vRel = _windCache[ti] - vCloth;
-                if (!VectorUtil.IsFinite(vRel)) continue;
-                float vn = Vector3.Dot(vRel, n);
+                float nx = cx / twiceArea, ny = cy / twiceArea, nz = cz / twiceArea;
+                if (refreshAll || (ti % refresh) == cursor)
+                    wind[ti] = env.WindAt((pa + pb + pc) * (1f / 3f), time);
+                Vector3 qa = prev[a], qb = prev[b], qc = prev[c];
+                float vcx = ((pa.X - qa.X) + (pb.X - qb.X) + (pc.X - qc.X)) * vScale;
+                float vcy = ((pa.Y - qa.Y) + (pb.Y - qb.Y) + (pc.Y - qc.Y)) * vScale;
+                float vcz = ((pa.Z - qa.Z) + (pb.Z - qb.Z) + (pc.Z - qc.Z)) * vScale;
+                Vector3 wv = wind[ti];
+                float rx = wv.X - vcx, ry = wv.Y - vcy, rz = wv.Z - vcz;
+                if (!float.IsFinite(rx) || !float.IsFinite(ry) || !float.IsFinite(rz)) continue;
+                float vn = rx * nx + ry * ny + rz * nz;
                 float area = 0.5f * twiceArea;
-                Vector3 drag = n * (0.5f * rho * area * cd * vn * MathF.Abs(vn));
-                Vector3 vt = vRel - n * vn;
-                Vector3 lift = vt * (0.5f * rho * area * cl * MathF.Abs(vn));
-                Vector3 f = drag + lift;
+                float absVn = MathF.Abs(vn);
+                float dragS = 0.5f * rho * area * cd * vn * absVn;
+                float liftS = 0.5f * rho * area * cl * absVn;
+                // force = drag along the normal + lift along the tangential relative velocity
+                float fx = nx * dragS + (rx - nx * vn) * liftS;
+                float fy = ny * dragS + (ry - ny * vn) * liftS;
+                float fz = nz * dragS + (rz - nz * vn) * liftS;
 
                 // Stability clamp (semi-implicit limit): one step of this force must not change the triangle's
                 // velocity by more than its speed relative to the air, otherwise light cloth in strong wind
                 // overshoots the air speed and oscillates. Mass of the triangle = areal density × area.
-                float fLen = f.Length();
-                float maxF = density * area * vRel.Length() * invDt;
-                if (fLen > maxF && fLen > 0f) f *= maxF / fLen;
-
-                f *= 1f / 3f;
-                _forces[a] += f; _forces[b] += f; _forces[c] += f;
+                float fLen = MathF.Sqrt(fx * fx + fy * fy + fz * fz);
+                float maxF = density * area * MathF.Sqrt(rx * rx + ry * ry + rz * rz) * invDt;
+                float scale = 1f / 3f;
+                if (fLen > maxF && fLen > 0f) scale *= maxF / fLen;
+                fx *= scale; fy *= scale; fz *= scale;
+                ref Vector3 fa = ref forces[a]; fa.X += fx; fa.Y += fy; fa.Z += fz;
+                ref Vector3 fb = ref forces[b]; fb.X += fx; fb.Y += fy; fb.Z += fz;
+                ref Vector3 fc = ref forces[c]; fc.X += fx; fc.Y += fy; fc.Z += fz;
             }
         }
 
@@ -806,6 +1226,7 @@ namespace Fifini.Core.Cloth
                 Normals[a] += n; Normals[b] += n; Normals[c] += n;
             }
             for (int k = 0; k < Normals.Length; k++) Normals[k] = VectorUtil.SafeNormalize(Normals[k], Vector3.UnitY);
+            NormalsDirty = false;
         }
 
         public void ResetToRest()
@@ -820,6 +1241,7 @@ namespace Fifini.Core.Cloth
                 }
             for (int c = 0; c < _prevCentres.Count; c++) _prevCentres[c] = new Vector3(float.NaN, 0f, 0f);
             RecomputeNormals();
+            AfterExternalChange();
         }
 
         /// <summary>
@@ -855,6 +1277,7 @@ namespace Fifini.Core.Cloth
             }
             for (int c = 0; c < _prevCentres.Count; c++) _prevCentres[c] = new Vector3(float.NaN, 0f, 0f);
             RecomputeNormals();
+            AfterExternalChange();
         }
 
         /// <summary>Current strain of a spring: (length − rest) / rest. Used by the debug overlay.</summary>
@@ -1000,9 +1423,12 @@ namespace Fifini.Core.Cloth
             }
             for (int c = 0; c < _prevCentres.Count; c++) _prevCentres[c] = new Vector3(float.NaN, 0f, 0f);
             RecomputeNormals();
+            AfterExternalChange();
         }
 
         // ---------- internals ----------
+        ClothSettings _settings;
+        PhysicsEnvironment _environment;
         Vector3[] _forces;
         float[] _mass;
         bool[] _pinned;
@@ -1042,5 +1468,16 @@ namespace Fifini.Core.Cloth
         readonly List<ICollisionShape> _prevShape = new List<ICollisionShape>();
         readonly List<bool> _colliderAll = new List<bool>();
         readonly List<bool> _colliderFace = new List<bool>();
+
+        // sleeping
+        bool _allowSleep;
+        float _quietTime;
+        float _sleepTime;
+        readonly Vector3[] _sleepWind = new Vector3[3];
+        readonly Vector3[] _wakeWind = new Vector3[3];
+        readonly List<ICollisionShape> _snapShape = new List<ICollisionShape>();
+        readonly List<Vector3> _snapA = new List<Vector3>();
+        readonly List<Vector3> _snapB = new List<Vector3>();
+        readonly List<float> _snapR = new List<float>();
     }
 }
