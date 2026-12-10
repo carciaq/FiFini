@@ -42,6 +42,9 @@ namespace Fifini.Runtime.Game
         [Tooltip("Real seconds after which a shot that is still not decided counts as a miss (safety net; the set-piece " +
                  "sequence itself decides after 6 simulated seconds).")]
         [SerializeField] float shotSafetySeconds = 12f;
+        [Tooltip("A left click anywhere also confirms (start from the menu, skip the level intro, leave game over). " +
+                 "The game UI (G3a) turns this off and calls Confirm() from its own buttons / cards instead.")]
+        [SerializeField] bool clickToConfirm = true;
 
         [Header("Debug")]
         [Tooltip("Small text readout (top right) until the Phase 3 HUD exists.")]
@@ -76,6 +79,18 @@ namespace Fifini.Runtime.Game
         public SwipeShotInput SwipeInput { get => swipeInput; set => SetSwipeInput(value); }
         public BallComponent Ball { get => ball; set => ball = value; }
         public bool AutoStart { get => autoStart; set => autoStart = value; }
+
+        /// <summary>(G3a) Left click confirms like Space / Enter (default true). The game UI turns it off.</summary>
+        public bool ClickToConfirm { get => clickToConfirm; set => clickToConfirm = value; }
+
+        /// <summary>(G3a) The IMGUI debug text readout (top right). The game UI turns it off.</summary>
+        public bool ShowDebugReadout { get => showDebugReadout; set => showDebugReadout = value; }
+
+        /// <summary>(G3a) Real seconds spent in the current phase (stops while paused).</summary>
+        public float PhaseTime => _phaseTime;
+
+        /// <summary>(G3a) Real seconds the level intro is shown before the first shot.</summary>
+        public float IntroSeconds => introSeconds;
 
         /// <summary>Intent of the last shot played (for HUD / debugging).</summary>
         public ShotIntent LastIntent => _lastIntent;
@@ -204,6 +219,46 @@ namespace Fifini.Runtime.Game
         {
             CancelShot();
             Rules.ReturnToMenu();
+        }
+
+        /// <summary>(G3a) Toggles <see cref="Paused"/>.</summary>
+        public void TogglePause() => Paused = !_paused;
+
+        /// <summary>
+        /// (G3a) What Space / Enter does, for UI buttons and cards: Menu → <see cref="StartRun"/>; LevelIntro → first shot;
+        /// LevelComplete / LevelFailed → next level or retry without waiting for the timer; GameOver → Menu.
+        /// Ignored while paused and in the first moments of a phase (so one click can't skip two screens).
+        /// </summary>
+        public void Confirm()
+        {
+            if (_paused) return;
+            var session = Rules;
+            switch (session.Phase)
+            {
+                case GamePhase.Menu:
+                    StartRun();
+                    break;
+                case GamePhase.LevelIntro:
+                    if (_phaseTime > 0.2f) session.BeginShots();
+                    break;
+                case GamePhase.LevelComplete:
+                case GamePhase.LevelFailed:
+                    if (_phaseTime > 0.4f) session.Continue();
+                    break;
+                case GamePhase.GameOver:
+                    if (_phaseTime > 0.5f) session.Continue();
+                    break;
+            }
+        }
+
+        /// <summary>(G3a) Quits the application (leaves play mode in the editor).</summary>
+        public void Quit()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         // ======================================================================================================
@@ -501,19 +556,21 @@ namespace Fifini.Runtime.Game
 #endif
         }
 
-        /// <summary>Space, Enter or a left click.</summary>
-        static bool ConfirmPressed()
+        /// <summary>Space, Enter or (when <see cref="clickToConfirm"/>) a left click.</summary>
+        bool ConfirmPressed() => ConfirmPressed(clickToConfirm);
+
+        static bool ConfirmPressed(bool withClick)
         {
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
             var mouse = Mouse.current;
             if (kb != null || mouse != null)
                 return (kb != null && (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
-                       || (mouse != null && mouse.leftButton.wasPressedThisFrame);
+                       || (withClick && mouse != null && mouse.leftButton.wasPressedThisFrame);
 #endif
 #if ENABLE_LEGACY_INPUT_MANAGER
             return UnityEngine.Input.GetKeyDown(KeyCode.Space) || UnityEngine.Input.GetKeyDown(KeyCode.Return) ||
-                   UnityEngine.Input.GetKeyDown(KeyCode.KeypadEnter) || UnityEngine.Input.GetMouseButtonDown(0);
+                   UnityEngine.Input.GetKeyDown(KeyCode.KeypadEnter) || (withClick && UnityEngine.Input.GetMouseButtonDown(0));
 #else
             return false;
 #endif
