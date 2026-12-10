@@ -708,7 +708,7 @@ namespace Fifini.Runtime.Game
 
         static Button MakeButton(string text, Action onClick, bool primary = false)
         {
-            var button = new Button(onClick) { text = text, focusable = false };
+            var button = new Button(() => { Feel.GameAudio.Instance?.PlayUiClick(); onClick?.Invoke(); }) { text = text, focusable = false };
             button.AddToClassList("fh-button");
             if (primary) button.AddToClassList("fh-button--primary");
             return button;
