@@ -30,7 +30,8 @@ namespace Fifini.Core.SetPieces
         public float StartDelay;
         /// <summary>Duration of the dive/jump from its start to the hands reaching <see cref="Intercept"/>, s.</summary>
         public float MoveDuration;
-        /// <summary>Where the hands go (the crossing point, or as far toward it as the keeper can reach).</summary>
+        /// <summary>Where the hands go: the crossing point if the keeper saves it, as far toward it as he can reach if
+        /// not, and short of it (<see cref="GoalkeeperBrain.BeatenShortfall"/>) if he could have reached it but is beaten.</summary>
         public Vector3 Intercept;
         /// <summary>The ball is within reach at the crossing time.</summary>
         public bool Reachable;
@@ -46,7 +47,7 @@ namespace Fifini.Core.SetPieces
     /// Goalkeeper decisions: predicts where the ball crosses the keeper's plane by integrating the ball's free flight
     /// with <see cref="BallSimulator.StepState"/> (same forces and time step as the live ball), chooses a dive
     /// left/right, a jump or staying, waits the reaction delay and decides save vs. no save from the skill and how
-    /// hard the ball is to reach. A dive covers <see cref="DiveReach"/> in <see cref="DiveTime"/>; the hands start
+    /// hard the ball is to reach: easy balls are saved by almost any keeper (<see cref="SaveChance"/>). A dive covers <see cref="DiveReach"/> in <see cref="DiveTime"/>; the hands start
     /// <see cref="StandingReach"/> from the keeper's centre. Deterministic for a given seed. Owned by workstream C2.
     /// </summary>
     public sealed class GoalkeeperBrain
@@ -73,8 +74,25 @@ namespace Fifini.Core.SetPieces
         /// <summary>Balls crossing higher than this (and close to the keeper) need a jump, m.</summary>
         public float JumpThreshold = 1.9f;
 
-        /// <summary>How much harder edge-of-reach balls are to save at skill &lt; 1 (0 = no effect).</summary>
-        public float EdgePenalty = 0.8f;
+        /// <summary>Balls up to this <see cref="KeeperDecision.Difficulty"/> are easy: near the keeper, or slow enough to get to.</summary>
+        public float EasyDifficulty = 0.4f;
+
+        /// <summary>Chance of saving an easy ball = skill^this: high even for a weak keeper (skill 0.3 → 92%).</summary>
+        public float EasyExponent = 0.07f;
+
+        /// <summary>How much harder edge-of-reach balls are to save at skill &lt; 1 (0 = no effect): added to the exponent
+        /// from <see cref="EasyDifficulty"/> to the edge of the reach.</summary>
+        public float EdgePenalty = 1.5f;
+
+        /// <summary>Height up to which a ball straight at the keeper needs no reaching (feet, legs, body, hands), m.</summary>
+        public float BodyHeight = 1.7f;
+
+        /// <summary>A dive up to a high ball covers less than a flat one: height above <see cref="CentreHeight"/> counts
+        /// this many times.</summary>
+        public float HighDiveFactor = 1.8f;
+
+        /// <summary>How far short of the ball the hands stay when the keeper is beaten by a ball in his reach, m.</summary>
+        public float BeatenShortfall = 0.45f;
 
         /// <summary>Prediction window, s.</summary>
         public float MaxPredictionTime = 4f;
@@ -176,10 +194,13 @@ namespace Fifini.Core.SetPieces
             }
             else if (d.Action == KeeperAction.Stay)
             {
+                // Body and legs cover the low balls; the hands only have to go up for the high ones.
+                needed = new Vector2(dx, MathF.Max(0f, c.Y - BodyHeight)).Length();
                 available = StandingReach + 0.3f * DiveReach * progress;   // a step / short lunge
             }
             else
             {
+                needed = new Vector2(dx, c.Y > CentreHeight ? (c.Y - CentreHeight) * HighDiveFactor : c.Y - CentreHeight).Length();
                 available = StandingReach + DiveReach * progress;
             }
 
@@ -188,18 +209,33 @@ namespace Fifini.Core.SetPieces
             d.MoveDuration = d.Action == KeeperAction.Stay ? MathF.Min(0.25f, moveTime)
                                                            : MathF.Max(0.05f, MathF.Min(DiveTime, moveTime));
             // Hands go to the ball, or as far toward it as the reach allows.
-            Vector3 dir = needed > 1e-4f ? Vector3.Normalize(toBall) : Vector3.Zero;
-            d.Intercept = d.Reachable ? new Vector3(c.X, c.Y, LineZ) : centre + dir * available;
+            float distance = toBall.Length();
+            Vector3 dir = distance > 1e-4f ? toBall / distance : Vector3.Zero;
+            d.Intercept = d.Reachable ? new Vector3(c.X, c.Y, LineZ) : centre + dir * MathF.Min(available, distance);
 
             if (d.Reachable && d.Crossing.OnTarget)
             {
-                skill = System.Math.Clamp(skill, 0f, 1f);
-                float r = System.Math.Clamp(d.Difficulty, 0f, 1f);
-                d.SaveProbability = System.Math.Clamp(skill - (1f - skill) * EdgePenalty * r * r, 0f, 1f);
+                d.SaveProbability = SaveChance(skill, d.Difficulty);
                 double roll = new Random(seed).NextDouble();
                 d.WillSave = d.SaveProbability >= 1f || roll < d.SaveProbability;
+                if (!d.WillSave) d.Intercept = centre + dir * MathF.Max(0f, distance - BeatenShortfall);
             }
             return d;
+        }
+
+        /// <summary>
+        /// Chance of saving a ball of the given <see cref="KeeperDecision.Difficulty"/>: skill^k, with k =
+        /// <see cref="EasyExponent"/> for easy balls rising smoothly to <see cref="EasyExponent"/> +
+        /// <see cref="EdgePenalty"/> at the edge of the reach. So every keeper stops the easy ones, and skill decides the
+        /// hard ones. Skill 0 never saves, skill 1 saves everything in reach; 0 out of reach.
+        /// </summary>
+        public float SaveChance(float skill, float difficulty)
+        {
+            skill = System.Math.Clamp(skill, 0f, 1f);
+            if (!(difficulty <= 1f) || skill <= 0f) return 0f;
+            float t = System.Math.Clamp((difficulty - EasyDifficulty) / MathF.Max(1e-3f, 1f - EasyDifficulty), 0f, 1f);
+            t = t * t * (3f - 2f * t);
+            return MathF.Pow(skill, MathF.Max(0f, EasyExponent + EdgePenalty * t));
         }
 
         /// <summary>

@@ -15,9 +15,9 @@ namespace Fifini.Core.Tests
         readonly ITestOutputHelper _out;
         public GameFlowTuningTests(ITestOutputHelper output) { _out = output; }
 
-        /// <summary>Zone levels whose target is known to be below 1% of the intent space even with the tuning (level
-        /// data, G3c): zn-4 is a 27 m free kick into the −X top corner against a 4 m/s wind blowing toward +X.</summary>
-        const float MinZoneShare = 0.005f;
+        /// <summary>Open-goal share of the intent space that must reach a level's target zone (G3c retune: zn-4 was
+        /// 0.71%, now every zone is ≥ 2%; wall and keeper are checked in <c>GameLevelPlayabilityTests</c>).</summary>
+        const float MinZoneShare = 0.015f;
 
         [Fact]
         public void EveryCatalogLevelIsPlayableButPenaltiesAreNotTrivial()
@@ -69,6 +69,9 @@ namespace Fifini.Core.Tests
             Assert.True(t.AimSensitivity < d.AimSensitivity);
             Assert.True(t.MaxSideSpin > d.MaxSideSpin);
             Assert.True(t.MaxSpinRatio >= d.MaxSpinRatio);
+            Assert.Equal(LevelShotTuning.CornerMaxAimAngleDegrees, t.MaxAimAngleDegrees);
+            // Sensitivity scales with the range, as for free kicks.
+            Assert.Equal(d.MaxAimAngleDegrees * t.AimSensitivity, t.MaxAimAngleDegrees * d.AimSensitivity, 3);
         }
 
         [Fact]
@@ -123,9 +126,9 @@ namespace Fifini.Core.Tests
             Assert.True(cfg.GoalkeeperEnabled);
             Assert.Equal(CornerSide.NegativeX, cfg.Corner);
 
-            level.WallPlayers = LevelDefinition.MaxWallPlayers;   // more than the wall supports: clamped
+            level.WallPlayers = LevelDefinition.MaxWallPlayers + 3;   // more than the wall supports: clamped
             LevelShotTuning.ApplySetPiece(cfg, level);
-            Assert.Equal(System.Math.Min(LevelDefinition.MaxWallPlayers, FreeKickWall.MaxPlayers), cfg.WallPlayers);
+            Assert.Equal(FreeKickWall.MaxPlayers, cfg.WallPlayers);
         }
 
         [Fact]

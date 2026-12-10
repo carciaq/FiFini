@@ -77,7 +77,8 @@ namespace Fifini.Core.Game
         public float WindSpeed = 2f;
         public float WindDirectionDegrees = 90f;
 
-        public const int MaxWallPlayers = 7;
+        /// <summary>Same as <see cref="FreeKickWall.MaxPlayers"/>: the runtime wall can't place more.</summary>
+        public const int MaxWallPlayers = FreeKickWall.MaxPlayers;
 
         /// <summary>Problems that make the level unplayable; empty when the level is valid.</summary>
         public List<string> Validate()

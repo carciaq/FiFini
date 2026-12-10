@@ -151,14 +151,20 @@ namespace Fifini.Core.Tests
         }
 
         [Fact]
-        public void LevelCompletesAsSoonAsTheTargetIsReached()
+        public void ReachedTargetStillPlaysEveryShotAndExtraGoalsScore()
         {
             var s = Started(Level("a", 3, 1), Level("b", 1, 1));
             int completed = -1;
             s.LevelCompleted += i => completed = i;
             Shoot(s, Goal());
             Assert.True(s.IsTargetReached);
-            Assert.Equal(2, s.ShotsLeft);          // remaining shots are not played
+            Assert.Equal(2, s.ShotsLeft);
+            s.Continue();
+            Assert.Equal(GamePhase.Aim, s.Phase);  // remaining shots are played
+            Assert.Equal(-1, completed);
+            Shoot(s, Goal()); s.Continue();
+            Shoot(s, Saved());
+            Assert.Equal(2, s.Goals);              // the extra goal counts for the score
             s.Continue();
             Assert.Equal(GamePhase.LevelComplete, s.Phase);
             Assert.Equal(0, completed);
@@ -192,9 +198,9 @@ namespace Fifini.Core.Tests
         }
 
         [Fact]
-        public void LevelFailsEarlyWhenTheTargetCanNoLongerBeReached()
+        public void LostTargetStillPlaysEveryShotAndThenFails()
         {
-            // 2 of 3: after two misses one shot is left but two goals are still needed → fail without the 3rd shot.
+            // 2 of 3: after two misses the target is lost, but the 3rd shot is still played and its goal scores.
             var s = Started(Level("a", 3, 2));
             Shoot(s, Saved());
             Assert.False(s.IsTargetLost);
@@ -203,7 +209,13 @@ namespace Fifini.Core.Tests
             Assert.True(s.IsTargetLost);
             Assert.Equal(1, s.ShotsLeft);
             s.Continue();
+            Assert.Equal(GamePhase.Aim, s.Phase);
+            Assert.Equal(GameRules.StartingLives, s.Lives);
+            Shoot(s, Goal());
+            Assert.Equal(1, s.Goals);
+            s.Continue();
             Assert.Equal(GamePhase.LevelFailed, s.Phase);
+            Assert.Equal(GameRules.StartingLives - 1, s.Lives);
         }
 
         [Fact]
@@ -302,7 +314,7 @@ namespace Fifini.Core.Tests
                 s.BeginShots();
                 GoalZone zone = s.CurrentLevel.Target.Zone;
                 Vector2 uv = zone == null ? Centre : new Vector2((zone.UMin + zone.UMax) / 2f, (zone.VMin + zone.VMax) / 2f);
-                for (int g = 0; g < s.CurrentLevel.Target.GoalsNeeded; g++)
+                for (int g = 0; g < s.CurrentLevel.ShotsAllowed; g++)
                 {
                     if (g > 0) s.Continue();
                     Shoot(s, ShotResult.Goal(uv));

@@ -10,13 +10,14 @@ namespace Fifini.Core.Game
     /// and in failed level attempts. Nothing is saved.</para>
     /// <para><b>Target</b>: <see cref="LevelTarget.GoalsNeeded"/> goals within <see cref="LevelDefinition.ShotsAllowed"/>
     /// shots; with a <see cref="LevelTarget.Zone"/> only goals whose <see cref="ShotResult.GoalMouthUv"/> lies inside
-    /// it count (see <see cref="CountsForTarget"/>). The attempt is <b>complete</b> as soon as the target is reached
-    /// and <b>failed</b> as soon as it can no longer be reached (goals still needed &gt; shots left) — so a level
-    /// may fail before its last shot, and never plays a shot that cannot change the outcome.</para>
+    /// it count (see <see cref="CountsForTarget"/>). <b>Every shot of the level is played</b>, so a strong player
+    /// keeps scoring after the target is reached and a weak attempt still scores after it is lost: the attempt is
+    /// decided after its last shot — <b>complete</b> if the target was reached, <b>failed</b> otherwise.
+    /// <see cref="IsTargetReached"/> / <see cref="IsTargetLost"/> tell the HUD early how the attempt will end.</para>
     /// <para><b>State machine</b> (<see cref="GamePhase"/>):
     /// <code>
     /// Menu --StartRun--> LevelIntro --BeginShots--> Aim --SetShotPhase--> RunUp --> Flight --ReportShot--> Result
-    /// Result --Continue--> Aim (next shot) | LevelComplete | LevelFailed
+    /// Result --Continue--> Aim (shots left) | LevelComplete (last shot, target reached) | LevelFailed (last shot, not reached)
     /// LevelComplete --Continue--> LevelIntro (next level) | GameOver (last level done: RunCompleted = true)
     /// LevelFailed   --Continue--> LevelIntro (same level, attempt reset) | GameOver (0 lives)
     /// GameOver      --Continue--> Menu;  StartRun from any phase starts a fresh run (level 1, 3 lives, 0 goals)
@@ -77,9 +78,10 @@ namespace Fifini.Core.Game
         /// <summary>Attempt number of the current level in this run, 1 = first try.</summary>
         public int Attempt { get; private set; }
 
-        /// <summary>The current attempt has reached its target (it completes on the next <see cref="Continue"/> from Result).</summary>
+        /// <summary>The current attempt has reached its target (it completes after its last shot).</summary>
         public bool IsTargetReached => TargetGoals >= CurrentLevel.Target.GoalsNeeded;
-        /// <summary>The current attempt can no longer reach its target (it fails on the next <see cref="Continue"/> from Result).</summary>
+        /// <summary>The current attempt can no longer reach its target (it fails after its last shot; the remaining
+        /// shots are still played and their goals still count for the score).</summary>
         public bool IsTargetLost => !IsTargetReached && GoalsStillNeeded > ShotsLeft;
 
         /// <summary>True once the last level has been completed: the run ended in <see cref="GamePhase.GameOver"/> with lives left.</summary>
@@ -145,21 +147,21 @@ namespace Fifini.Core.Game
             switch (Phase)
             {
                 case GamePhase.Result:
-                    if (IsTargetReached)
+                    if (ShotsLeft > 0)
+                    {
+                        ShotIndex = shotsTaken;
+                        SetPhase(GamePhase.Aim);
+                    }
+                    else if (IsTargetReached)
                     {
                         SetPhase(GamePhase.LevelComplete);
                         LevelCompleted?.Invoke(LevelIndex);
                     }
-                    else if (IsTargetLost)
+                    else
                     {
                         Lives = System.Math.Max(0, Lives - 1);
                         SetPhase(GamePhase.LevelFailed);
                         LevelFailed?.Invoke(LevelIndex, Lives);
-                    }
-                    else
-                    {
-                        ShotIndex = shotsTaken;
-                        SetPhase(GamePhase.Aim);
                     }
                     break;
 
