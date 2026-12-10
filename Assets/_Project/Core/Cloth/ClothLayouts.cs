@@ -124,6 +124,9 @@ namespace Fifini.Core.Cloth
             var cloth = new ClothSystem(id, layout.Mesh, settings ?? ClothPresets.GoalNet(), environment)
             {
                 FaceCollisions = true,
+                // The net's drag is small and the wind field varies over ~10 m and fractions of a second: refreshing
+                // each triangle's sample every 8 steps (67 ms) instead of 4 halves the net's largest per-step cost.
+                WindRefreshSteps = 8,
             };
             foreach (int k in layout.FramePins) cloth.Pin(k);
             foreach (int k in layout.GroundPins) cloth.Pin(k);

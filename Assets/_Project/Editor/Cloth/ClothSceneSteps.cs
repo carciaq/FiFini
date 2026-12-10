@@ -47,7 +47,6 @@ namespace Fifini.EditorTools.Cloth
             var renderer = flag.AddComponent<ClothMeshRenderer>();
             renderer.Source = cloth;
             renderer.UvPerMetre = new Vector2(1f / FlagWidth, 1f / FlagHeight);
-            flag.AddComponent<ClothDebugOverlay>().Source = cloth;
         }
     }
 
@@ -80,7 +79,6 @@ namespace Fifini.EditorTools.Cloth
             var renderer = net.AddComponent<ClothMeshRenderer>();
             renderer.Source = cloth;
             renderer.UvPerMetre = Vector2.one / ClothMaterials.NetHoleSize;
-            net.AddComponent<ClothDebugOverlay>().Source = cloth;
         }
     }
 }

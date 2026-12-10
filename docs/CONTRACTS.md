@@ -27,7 +27,8 @@ Pitch dimensions are in `Core/SetPieces/PitchGeometry.cs` (IFAB values). Use the
 | `Fifini.Editor` | `Assets/_Project/Editor` | Core, Runtime, URP | Editor-only tools, scene build steps |
 | `Fifini.Tests.EditMode` | `Assets/_Project/Tests/EditMode` | Core, Runtime, test runner | Tests that need Unity |
 
-UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in `Assets/_Project/UI`.
+Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss` files in `Assets/_Project/UI/Game`
+(Phase 3). The demo control panel (`Runtime/UI`, `Editor/UI`, `FifiniPanel.uxml`) was removed by G1a.
 
 ## 3. Core API (stable members)
 
@@ -64,13 +65,21 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   - Create: `new ClothSystem(id, resX, resY, restPositions, settings, env)` or `ClothSystem.CreateGrid(...)`.
   - Read: `Positions`, `Normals`, `Triangles`, `Springs` (`A`, `B`, `RestLength`, `Type`), `InverseMass`,
     `ResolutionX/Y`, `Index(i, j)`, `Strain(spring)`, `TotalKineticEnergy(dt)`.
-  - Control: `Pin(index)`, `IsPinned`, `SetPinTarget(index, pos)` (moving anchors, e.g. shirt follows bones),
+  - Control: `Pin(index)`, `IsPinned`, `SetPinTarget(index, pos)` (moving anchors),
     `Colliders` (list of `ICollisionShape`), `Settings`, `Environment`, `Enabled`, `ResetToRest()`.
   - (D) `IterationScale` (default 1): multiplies `Settings.Iterations` (quality preset), result clamped 1–64.
   - Event `Contact(particleIndex, shape, normal, normalSpeed)` → used to transfer the ball's momentum to the net.
+  - (G1b) Sleeping (opt-in): `AllowSleep`, `IsSleeping`, `SleepSpeedThreshold`, `SleepDelay`, `WakeDistance`,
+    `WakeLookahead`, `WakeWindChange`, `SleepMaxWindSpeed`, `KeepAwakeConditions`, `SleptSteps`, `Wake()`, `Sleep()`,
+    event `SleepChanged(bool)`. A sleeping cloth skips its step; it wakes when a moving collider comes near, a pin
+    moves, the wind changes, a keep-awake condition holds, or on reset / replay read / new `Settings` or `Environment`.
+  - (G1b) `BoundsMin`/`BoundsMax` (colliders that can't reach them are skipped), `NormalsDirty` + `EnsureNormals()`
+    (normals once per rendered frame), `StateVersion` + `NotifyPositionsChanged()` (call it after writing
+    `Positions` from outside, so renderers re-upload and the cloth wakes).
+  - Runtime: `ClothComponent.AllowSleep` (net and flag sleep by default), protected virtual `ConfigureSleep`.
 - `ClothSettings` (`Density`, `StructuralStiffness`, `ShearStiffness`, `BendStiffness`, `Damping`, `Iterations`,
   `DragCoefficient`, `LiftCoefficient`, `ParticleRadius`, `ImpactAbsorption`) and `ClothPresets`
-  (`NylonFlag`, `GoalNet`, `CottonShirt`, `WetShirt`).
+  (`NylonFlag`, `GoalNet`, `CottonShirt`, `WetShirt` — the shirt presets are no longer used by the scene).
 
 ### Ball — `Fifini.Core.Ball`
 - `BallParams` (mass, radius, `DragCoefficient`, `MagnusScale`, `SpinDecay`, restitutions, frictions, rolling).
@@ -98,22 +107,31 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 
 ### Player — `Fifini.Core.Player` (C1)
 - Pure math behind the player: `KickClipProfile`, `KickApproachPlanner` / `ApproachPath` / `KickPlan`,
-  `FootContactDetector`, `TwoBoneIkSolver`, `ShirtMeshBuilder`, `ShirtClothTopology`, `ShirtMaxDistance`,
-  `ReplayAnimState`.
+  `FootContactDetector`, `TwoBoneIkSolver`, `ShirtMeshBuilder`, `ShirtMotion`, `ReplayAnimState`.
+- (G1c) **No shirt cloth simulation.** `ShirtClothTopology` and `ShirtMaxDistance` are deleted (with the runtime
+  `PlayerShirtCloth`, `PlayerShirtRenderer`, `UnityClothShirt`). The shirt is a plain skinned mesh drawn with
+  `Fifini/Shirt` (`Rendering/Player/FifiniShirt.shader`): a vertex ripple from `FifiniWind` and the player's speed,
+  weighted by `ShirtMeshData.Stiffness` (= mesh UV2.x, 0 collar … 1 hem/cuffs). Runtime `PlayerShirt` measures the
+  speed per frame on simulated time (`ShirtMotion`) and sets `_ShirtSpeed` / `_ShirtRippleScale` through a
+  MaterialPropertyBlock. Kit/body materials use URP Lit.
+- (G1c) `PlayerCharacter` animates **once per rendered frame** up to `SimClock.Time`; it animates every fixed step only
+  while `FixedStepAnimation` is on (`KickSequence` sets it from the run-up until foot contact, so the contact lands on
+  an exact step). `BodyCapsules` is no longer added to the players (nothing collides with it); the ball collides with
+  the set-piece director's own keeper/wall shapes.
 
 ### Settings — `Fifini.Core.Settings`
 - `SimSettings`: the single source of truth for every tweakable value (`Physics`, `Wind`, `Ball`, cloth
-  presets `Flag`/`Net`/`Shirt`, `TimeScale`, `Paused`, `SetPiece`, `Shading`, `Focus`, `Overlays`, `Quality`,
-  `GrassDensity`). The UI writes it; systems read it every step (no caching of values).
-- Enums: `ShadingMode { Flat, Gouraud, Phong, Pbr }`, `FocusTarget { Full, Flag, Net, Player, Ball, Grass }`,
-  `DebugOverlays` flags, `SimQuality`.
-  - **(G0) Deprecated on `scoreHero`:** `SimSettings.Shading`, `Focus`, `Overlays`, `Has(...)` and the enums
-    `ShadingMode`, `FocusTarget`, `DebugOverlays`. G1a deletes them together with their users. They are not marked
-    `[Obsolete]` because `Core.Compat` treats warnings as errors and Core itself still uses them. New code must not use them.
+  presets `Flag`/`Net`, `TimeScale`, `Paused`, `SetPiece`, `Quality`). (Phase 1 removed `Shirt` and `GrassDensity`.) The game writes it;
+  systems read it every step (no caching of values).
+- Enums: `SimQuality`.
+  - **(G1a) Removed on `scoreHero`:** `SimSettings.Shading`, `Focus`, `Overlays`, `Has(...)` and the enums
+    `ShadingMode`, `FocusTarget`, `DebugOverlays` (demo-only: shading modes, focus modes, debug overlays).
 - (D) `SimQualityPreset.For(level)` / `Shared(level)`: what Low/High mean — `Grass` (`GrassQualityProfile`),
-  cloth `ClothIterationScale`, `ShirtIterationScale`, `FlagResolutionScale`, `NetCellSizeScale`, and URP
+  cloth `ClothIterationScale`, `FlagResolutionScale`, `NetCellSizeScale`, and URP
   `ShadowDistance`, `ShadowCascades`, `ShadowResolution`, `SoftShadows`, `SoftShadowQuality`, `Ssao`, `Msaa`,
-  `RenderScale`, `AdditionalLightsPerObject`, `Bloom`, `PostExtras`.
+  `RenderScale`, `AdditionalLightsPerObject`, `Bloom`, `PostExtras`, (G1d) `Cascade2Split`, `DepthTexture`.
+  (G1d) High = the game preset (2048 shadow map, 2 cascades, 60 m, soft shadows low, no SSAO, MSAA 2×); Low is cheaper.
+  `GrassQualityProfile`: `ShellCount`, `StrandsPerMetre`, `ShellFadeDistance`, `CellSize` (shell grass).
 
 ### Game (G) — `Fifini.Core.Game` (declared by G0; implementations per `docs/GAME_PLAN.md`)
 - `GamePhase { Menu, LevelIntro, Aim, RunUp, Flight, Result, LevelComplete, LevelFailed, GameOver }` (pause is a
@@ -158,7 +176,8 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   wall's collision capsules).
 - `SetPieceActorFinder.FindBest<T>` picks the highest `Priority`; C2's mannequins (`IPlaceholderActor`, priority 0)
   hide when a real actor exists. C1's `KickSequence`, `GoalkeeperController` and `PlayerWall` use priority 10.
-- `SetPieceDirector.Instance`: `Kick()`, `ResetToSetup()`, `ResolveActors()`. It listens to B6's `SetPieceUIHooks`.
+- `SetPieceDirector.Instance`: `Kick()`, `ResetToSetup()`, `ResolveActors()`. Driven by keyboard (`SetPieceInput`)
+  until G2c's `GameDirector` replaces the flow. (G1a) No UI hooks, no replay: after the result it resets to setup.
 
 ### Game (G) — `Fifini.Runtime.Game`
 - `IGameDirector { Session; Paused; StartRun(); ReturnToMenu() }` (G2c implements `GameDirector`).
@@ -166,19 +185,17 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   `OnEnable` and clears in `OnDisable`; HUD, cameras and feel find it here and listen to `Session` events.
 
 ### Diagnostics (D) — `Fifini.Runtime.Diagnostics`
-- `DebugToggles.TestInputs` (developer test keys: on in the editor, off in builds unless `-fifiniDebug`),
-  `DebugToggles.PerfHud` (F9).
+- `DebugToggles.TestInputs` (gate for developer-only keys: on in the editor, off in builds unless `-fifiniDebug`;
+  the demo's test keys `BallTestKick` / `PlayerTestInput` were removed by G1a), `DebugToggles.PerfHud` (F9).
+- Perf HUD (G1a): `PerfHudSource` draws an IMGUI box (fps, sim time/state, cloth particles/springs, grass blades,
+  CPU/GPU ms, sim steps/ms, per-system ms) while `PerfHud` is on. `HudStats`, `IHudStatsSource.CollectHudStats(HudStats)`
+  and `HudStatsCollector` moved from `Fifini.Runtime.UI` to `Fifini.Runtime.Diagnostics`.
 - `FifiniProfiling.Measure(SimSystem)` — `using` scope with a ProfilerMarker `FiFini.<System>` and a stopwatch;
   use it for work done outside the clock. Steps taken by the clock are measured automatically.
-- `QualityPresetApplier` swaps `QualitySettings.renderPipeline` between FifiniURP and FifiniURP_Low.
+- `QualityPresetApplier` swaps `QualitySettings.renderPipeline` between FifiniURP (game preset) and FifiniURP_Low.
+- `SimSystem`: `ClothFlag, ClothNet, Ball, Grass, SetPieces, Player, Other` (`ClothShirt` removed with the shirt cloth).
 - `BenchmarkRunner.Begin(quality, seconds)`; command line `-fifiniBenchmark [-fifiniQuality Low|High]
   [-fifiniBenchmarkSeconds N]`.
-
-### Focus (C3) — `Fifini.Runtime.Focus`
-- `FocusDirector.Instance`: reacts to `SimSettings.Focus`; event `FocusApplied`; `Applied`.
-- Camera ownership: when `Focus != Full` the focus camera wins; with `Full` the set-piece director picks the
-  camera per phase, except while the user drives a camera by hand (`CameraRig.ActiveIsUserControlled`: "Free orbit"
-  and "Free fly", components implementing `IUserCamera`), which nothing switches away automatically. Focus modes save and restore the user's `Overlays` and `TimeScale` when they leave.
 
 ## 5. Scene generation
 
@@ -186,21 +203,20 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 - Each workstream adds its own steps in its own folder, inside its reserved `Order` range:
   0–99 core · 100–199 B4 · 200–299 B1 · 300–399 B2 · 400–499 B3 · 500–599 B5 · 600–699 B6 ·
   700–799 C1 · 800–899 C2 · 900–999 C3 · 1000–1099 D · 1100–1199 Game.
+- (G1a) Removed steps: B5 · 500 Shading (mode switch, wireframe overlay), B6 · 600 UI (control panel, timeline, HUD, replay
+  controller), C3 · 950 Focus (focus director, info cards, focus cameras). The B2 ball step no longer adds
+  `BallTestKick`, the C1 player step no longer adds `PlayerTestInput`, and the B4 camera rig has three cameras
+  (Broadcast, Pitch-side, Behind goal) without the free-orbit / free-fly cameras or the 1–9 / C keys. The ranges
+  500–599, 600–699 and 900–999 are free.
 - `SceneBuildContext`: root transforms (`Simulation`, `Environment`, `Lighting`, `Pitch`, `Goal`, `Props`,
   `Characters`, `Cameras`, `UI`) and a registry (`Register/Get` with keys from `SceneKeys`).
 
-## 6. Shading contract (B5 ↔ everyone)
+## 6. Shading
 
-- Every visible object uses either URP Lit (PBR mode) or a `Fifini/*` shader that supports the global
-  keyword set `FIFINI_SHADING_FLAT`, `FIFINI_SHADING_GOURAUD`, `FIFINI_SHADING_PHONG` (none = PBR).
-- B5 provides `Fifini/Shaded` (generic lit with the 4 modes) and the runtime switch that sets the global
-  keyword from `SimSettings.Shading`. Other workstreams use `Fifini/Shaded` for their materials, or include
-  B5's HLSL lighting functions in their own shaders (grass, net).
-- Pitch and stands (`FifiniSceneLit.hlsl`) shade through `FifiniShadeSurface` / `FifiniShadingNormal`, so they
-  follow the four modes like everything else.
-- Procedural draws (grass) get no per-object additional-light list from URP Forward. `GrassAdditionalLights`
-  (Runtime/Grass) uploads up to 8 spot/point lights each frame as globals `_FifiniGrassLight*`; grass shaders
-  read them in `FifiniGrassAdditionalLights` (GrassLighting.hlsl). These lights cast no shadows on grass.
+- (G1a) Everything uses URP Lit / Simple Lit or its own `Fifini/*` shader; there are no global shading keywords
+  (`FIFINI_SHADING_*`, `Fifini/Shaded` and the wireframe overlay were removed).
+- (G1d) Grass is shell grass drawn by one MeshRenderer near the goal end; it gets URP's own additional-light loop
+  (Forward renderer — under Forward+ it would get none). `GrassAdditionalLights` / `_FifiniGrassLight*` were removed.
 
 ## 7. Ownership
 
@@ -219,17 +235,16 @@ Original workstream table (still valid for folders not listed in the game plan):
 
 | Workstream | Folders it owns (create inside them freely) |
 |---|---|
+| (G1a) removed | `Runtime/UI`, `Editor/UI`, `Core/Focus`, `Runtime/Focus`, `Editor/Focus`, `Runtime/Shading`, `Editor/Shading`, `Rendering/Shading`, `Runtime/Replay`, `Tests/EditMode/Shading` |
 | A (foundation, integration) | `Core/Math`, `Core/Time` (except replay), `Core/Physics`, `Core/Settings`, `Runtime/Shared`, `Editor/Shared`, `Rendering/Shared` (incl. `FifiniPitchLines.hlsl`), `Core.Tests/` (shared files), docs, CI |
 | D (performance, polish, builds) | `Core/Diagnostics`, `Runtime/Diagnostics`, `Editor/Diagnostics`, `Editor/Build`; integration workstream: may touch any folder with minimal changes, listed in its PR |
 | B1 Cloth | `Core/Cloth`, `Runtime/Cloth`, `Editor/Cloth`, `Rendering/Cloth` |
 | B2 Ball | `Core/Ball`, `Runtime/Ball`, `Editor/Ball`, `Rendering/Ball` |
 | B3 Wind + Grass | `Core/Wind`, `Rendering/Shared/FifiniNoise.hlsl` (with Core/Wind), `Runtime/Grass`, `Editor/Grass`, `Rendering/Grass` |
 | B4 Scene | `Runtime/Scene`, `Editor/Scene`, `Rendering/Pitch`, `Rendering/Environment`, `Rendering/Settings` |
-| B5 Shading | `Runtime/Shading`, `Editor/Shading`, `Rendering/Shading` |
-| B6 UI + Replay | `Core/Time/Replay*`, `Runtime/UI`, `Runtime/Replay`, `Editor/UI`, `Assets/_Project/UI` |
+| B6 Replay (core only) | `Core/Time/Replay*` (kept for a possible goal replay in Phase 3) |
 | C1 Player | `Core/Player`, `Runtime/Player`, `Editor/Player`, `Rendering/Player`, `Art/Player`, `Tests/EditMode/C1` (the imported Mixamo files in `Art/Characters/Player` are the user's) |
 | C2 Set pieces | `Core/SetPieces` (logic files; geometry/types are A's), `Runtime/SetPieces`, `Editor/SetPieces` |
-| C3 Focus | `Runtime/Focus`, `Editor/Focus`, `Rendering/Focus` |
 
 Tests: each workstream adds its own test files in `Core.Tests/` named `<Workstream>*Tests.cs`
 (e.g. `ClothSolverTests.cs`) and Unity tests in `Tests/EditMode/<Workstream>/`. The existing

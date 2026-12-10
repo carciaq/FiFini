@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Fifini.Core.SetPieces;
 using Fifini.Core.Time;
-using Fifini.Runtime.Shading;
 using UnityEngine;
 
 namespace Fifini.Runtime.SetPieces

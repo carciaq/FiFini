@@ -1,74 +1,58 @@
-using System.Collections.Generic;
 using Fifini.Core.Player;
 using UnityEngine;
 
 namespace Fifini.Runtime.Player
 {
-    /// <summary>How the player's shirt is animated.</summary>
-    public enum ShirtSimulation
-    {
-        /// <summary>Our mass-spring cloth (<see cref="PlayerShirtCloth"/>) following the skinned shirt.</summary>
-        FifiniCloth,
-        /// <summary>Unity's built-in Cloth component on the skinned shirt (comparison).</summary>
-        UnityCloth,
-        /// <summary>Plain skinning, no simulation (reference).</summary>
-        Skinned,
-    }
-
     /// <summary>
-    /// Switches the shirt between our cloth, Unity Cloth and plain skinning (the "our cloth vs Unity Cloth" comparison).
-    /// All three use the same generated shirt mesh, kit material and body capsules.
+    /// The player's shirt is a plain skinned mesh following the bones (no cloth simulation). Its motion is a cheap
+    /// vertex-shader ripple (<c>Fifini/Shirt</c>, Rendering/Player/FifiniShirt.shader) driven by the shared wind
+    /// (<c>FifiniWind</c>) and the player's ground speed, weighted by the mask in the shirt mesh's UV2.x (0 at the
+    /// collar, 1 at the hem and cuffs). This component measures the speed once per rendered frame on simulated time
+    /// (<see cref="ShirtMotion"/>) and hands it to the shirt renderer through a MaterialPropertyBlock.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class PlayerShirt : MonoBehaviour
     {
-        static readonly List<PlayerShirt> All = new List<PlayerShirt>();
+        public static readonly int SpeedId = Shader.PropertyToID("_ShirtSpeed");
+        public static readonly int RippleScaleId = Shader.PropertyToID("_ShirtRippleScale");
 
-        [SerializeField] ShirtSimulation mode = ShirtSimulation.FifiniCloth;
-        [SerializeField] PlayerShirtCloth fifiniCloth;
-        [SerializeField] SkinnedMeshRenderer skinnedShirt;
-        [SerializeField] UnityClothShirt unityCloth;
+        [SerializeField] Renderer shirtRenderer;
+        [Tooltip("Smoothing time of the speed fed to the shader, s.")]
+        [SerializeField] float smoothingTime = 0.2f;
 
-        public ShirtSimulation Mode
-        {
-            get => mode;
-            set { mode = value; Apply(); }
-        }
+        readonly ShirtMotion _motion = new ShirtMotion();
+        MaterialPropertyBlock _block;
+        float _sentSpeed = -1f, _sentScale = -1f;
 
-        public PlayerShirtCloth FifiniCloth => fifiniCloth;
+        public Renderer ShirtRenderer => shirtRenderer;
+        public float Speed => _motion.Speed;
 
-        public void Configure(PlayerShirtCloth ours, SkinnedMeshRenderer skinned, UnityClothShirt unity, ShirtSimulation start)
-        {
-            fifiniCloth = ours;
-            skinnedShirt = skinned;
-            unityCloth = unity;
-            mode = start;
-            Apply();
-        }
+        /// <summary>Scene-build setup.</summary>
+        public void Configure(Renderer shirt) => shirtRenderer = shirt;
 
         void OnEnable()
         {
-            if (!All.Contains(this)) All.Add(this);
-            Apply();
+            _motion.Reset();
+            _sentSpeed = _sentScale = -1f;
         }
 
-        void OnDisable() => All.Remove(this);
-
-        void Apply()
+        void LateUpdate()
         {
-            bool ours = mode == ShirtSimulation.FifiniCloth;
-            if (fifiniCloth != null && fifiniCloth.gameObject.activeSelf != ours) fifiniCloth.gameObject.SetActive(ours);
-            if (skinnedShirt != null) skinnedShirt.enabled = !ours;
-            if (unityCloth != null) unityCloth.SetSimulating(mode == ShirtSimulation.UnityCloth);
-        }
-
-        /// <summary>Cycles every shirt in the scene: ours → Unity Cloth → skinned → ours.</summary>
-        public static ShirtSimulation CycleAll()
-        {
-            ShirtSimulation next = ShirtSimulation.FifiniCloth;
-            if (All.Count > 0) next = (ShirtSimulation)(((int)All[0].mode + 1) % 3);
-            foreach (var s in All) s.Mode = next;
-            return next;
+            if (shirtRenderer == null) return;
+            var host = SimulationHost.Instance;
+            float time = host != null && host.Clock != null ? host.Clock.Time : Time.time;
+            _motion.SmoothingTime = smoothingTime;
+            float speed = _motion.Update(transform.position.ToNumerics(), time);
+            const float scale = 1f;
+            // Only touch the renderer when the value visibly changes.
+            if (Mathf.Abs(speed - _sentSpeed) < 0.02f && scale == _sentScale) return;
+            _block ??= new MaterialPropertyBlock();
+            shirtRenderer.GetPropertyBlock(_block);
+            _block.SetFloat(SpeedId, speed);
+            _block.SetFloat(RippleScaleId, scale);
+            shirtRenderer.SetPropertyBlock(_block);
+            _sentSpeed = speed;
+            _sentScale = scale;
         }
     }
 }

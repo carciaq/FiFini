@@ -13,7 +13,8 @@ namespace Fifini.EditorTools
     /// sphere with grooved seams (<see cref="BallMeshData"/>). Submesh 0 = hexagons, 1 = pentagons. Vertex colour =
     /// panel colour darkened in the seam; UV0 = panel-local coordinates; UV1 = (seam 0..1, 1 for pentagons).</item>
     /// <item><c>BallPanels.mat</c> / <c>BallAccent.mat</c>: URP Lit materials for the two submeshes (fictional design,
-    /// white panels with deep-teal pentagons). Existing materials are kept so hand tweaks survive.</item>
+    /// white panels with deep-teal pentagons). Existing materials are kept so hand tweaks survive; one that lost its
+    /// shader (e.g. the removed demo shader <c>Fifini/Shaded</c>) is switched back to URP Lit.</item>
     /// </list>
     /// Menu: FiFini ▸ Ball ▸ Generate Ball Mesh.
     /// </summary>
@@ -103,10 +104,20 @@ namespace Fifini.EditorTools
 
         static Material EnsureMaterial(string path, Color color, float smoothness)
         {
-            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat != null) return mat;
-            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            var shader = Shader.Find(UrpLitShaderName);
             if (shader == null) shader = Shader.Find("Standard");
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat != null)
+            {
+                if (NeedsUrpLit(mat) && shader != null)
+                {
+                    mat.shader = shader;
+                    if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+                    if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+                    EditorUtility.SetDirty(mat);
+                }
+                return mat;
+            }
             mat = new Material(shader) { name = System.IO.Path.GetFileNameWithoutExtension(path) };
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             else mat.color = color;
@@ -114,6 +125,16 @@ namespace Fifini.EditorTools
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
             AssetDatabase.CreateAsset(mat, path);
             return mat;
+        }
+
+        const string UrpLitShaderName = "Universal Render Pipeline/Lit";
+
+        /// <summary>The material's shader is gone (error shader) or is a removed FiFini demo shader.</summary>
+        static bool NeedsUrpLit(Material mat)
+        {
+            var s = mat.shader;
+            if (s == null) return true;
+            return s.name == "Hidden/InternalErrorShader" || s.name.StartsWith("Fifini/Shaded", System.StringComparison.Ordinal);
         }
 
         static void EnsureFolder()

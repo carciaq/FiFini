@@ -8,7 +8,7 @@ namespace Fifini.EditorTools.Stadium
     /// <summary>
     /// B4 · 140: key light (the core "Sun", refined: soft cascaded shadows), trilight ambient, haze, a realtime
     /// box-projected reflection probe over the pitch, and the <see cref="LightingPresets"/> component that switches
-    /// Day / Floodlit (key L) using the floodlight towers built by <see cref="StadiumBuildStep"/>.
+    /// Day / Floodlit (the game uses Day) using the floodlight towers built by <see cref="StadiumBuildStep"/>.
     /// </summary>
     public sealed class LightingBuildStep : ISceneBuildStep
     {

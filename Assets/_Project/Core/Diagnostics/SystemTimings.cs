@@ -5,7 +5,7 @@ namespace Fifini.Core.Diagnostics
     /// <summary>The systems timed separately for the HUD and the benchmark.</summary>
     public enum SimSystem
     {
-        ClothFlag, ClothNet, ClothShirt, Ball, Grass, SetPieces, Player, Other,
+        ClothFlag, ClothNet, Ball, Grass, SetPieces, Player, Other,
     }
 
     /// <summary>

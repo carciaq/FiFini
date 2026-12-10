@@ -16,37 +16,39 @@ namespace Fifini.Tests.C1
         }
 
         [Test]
-        public void ShirtSkinningFollowsTheBones()
+        public void ShirtShaderCompiles()
         {
-            _root = new GameObject("root");
-            var b0 = new GameObject("b0").transform;
-            var b1 = new GameObject("b1").transform;
-            b0.SetParent(_root.transform, false);
-            b1.SetParent(_root.transform, false);
-            b1.localPosition = new Vector3(0f, 1f, 0f);
-
-            var mesh = new Mesh
+            var shader = Shader.Find("Fifini/Shirt");
+            Assert.IsNotNull(shader, "Fifini/Shirt not found (Rendering/Player/FifiniShirt.shader)");
+            Assert.IsTrue(shader.isSupported, "Fifini/Shirt has compile errors or is unsupported (see the shader inspector)");
+            var mat = new Material(shader);
+            try
             {
-                vertices = new[] { new Vector3(0.1f, 0f, 0f), new Vector3(0.1f, 1f, 0f), new Vector3(0.1f, 0.5f, 0f) },
-                boneWeights = new[]
-                {
-                    new BoneWeight { boneIndex0 = 0, weight0 = 1f },
-                    new BoneWeight { boneIndex0 = 1, weight0 = 1f },
-                    new BoneWeight { boneIndex0 = 0, weight0 = 0.5f, boneIndex1 = 1, weight1 = 0.5f },
-                },
-                bindposes = new[] { b0.worldToLocalMatrix, b1.worldToLocalMatrix },
-            };
-            var skin = new ShirtSkinning(mesh, new[] { b0, b1 });
-            Assert.IsTrue(skin.Valid);
+                foreach (var name in new[] { "_BaseMap", "_BaseColor", "_BumpMap", "_Smoothness", "_Cull", "_ShirtSpeed", "_ShirtRippleScale" })
+                    Assert.IsTrue(mat.HasProperty(name), name);
+            }
+            finally
+            {
+                Object.DestroyImmediate(mat);
+            }
+        }
 
-            b1.position += new Vector3(0f, 0f, 0.2f);
-            _root.transform.position = new Vector3(5f, 0f, 0f);
-            var result = new System.Numerics.Vector3[3];
-            skin.Skin(new[] { 0, 1, 2 }, result);
-            Assert.That(result[0].X, Is.EqualTo(5.1f).Within(1e-4f));
-            Assert.That(result[1].Z, Is.EqualTo(0.2f).Within(1e-4f));
-            Assert.That(result[2].Z, Is.EqualTo(0.1f).Within(1e-4f)); // halfway between both bones
-            Object.DestroyImmediate(mesh);
+        [Test]
+        public void PlayerShirtHasNoClothAndCharactersAnimatePerFrameByDefault()
+        {
+            _root = new GameObject("player");
+            var shirtGo = new GameObject("shirt");
+            shirtGo.transform.SetParent(_root.transform, false);
+            var smr = shirtGo.AddComponent<SkinnedMeshRenderer>();
+            var shirt = _root.AddComponent<PlayerShirt>();
+            shirt.Configure(smr);
+            Assert.AreSame(smr, shirt.ShirtRenderer);
+            Assert.AreEqual(0f, shirt.Speed);
+            Assert.IsNull(_root.GetComponentInChildren<UnityEngine.Cloth>(true));
+
+            _root.AddComponent<Animator>();
+            var character = _root.AddComponent<PlayerCharacter>();
+            Assert.IsFalse(character.FixedStepAnimation, "only the kick (until contact) should animate at 120 Hz");
         }
 
         [Test]

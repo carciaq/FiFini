@@ -1,3 +1,4 @@
+using Fifini.Core.Settings;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -6,9 +7,11 @@ using UnityEngine.Rendering.Universal;
 namespace Fifini.EditorTools.Stadium
 {
     /// <summary>
-    /// Tunes the URP asset created by <c>ProjectSetup</c> (same path) for the stadium: soft cascaded shadows over
-    /// a long distance, HDR grading, reflection-probe blending, SSAO renderer feature, and creates the global
-    /// post-processing profile (bloom, ACES, colour grading, vignette). Idempotent: run by the scene build and by
+    /// Tunes the URP asset created by <c>ProjectSetup</c> (same path) for the game (G1d): the "Game" quality preset
+    /// (<see cref="SimQualityPreset.High"/>: 2048 shadow map, 2 cascades over 60 m, low soft shadows, MSAA 2×, no SSAO,
+    /// no depth texture, at most 4 additional lights per object), HDR grading, reflection-probe blending, SRP batcher,
+    /// and creates the global post-processing profile (bloom, ACES, colour grading, vignette). SSAO is switched off
+    /// on the renderer (the feature is kept, inactive, if it exists). Idempotent: run by the scene build and by
     /// menu FiFini ▸ Setup ▸ Apply Stadium Render Settings.
     /// </summary>
     public static class RenderPipelineTuning
@@ -41,83 +44,59 @@ namespace Fifini.EditorTools.Stadium
             var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(RendererPath);
             if (renderer == null)
             {
-                Debug.LogWarning($"[FiFini] Renderer data not found at {RendererPath}; SSAO not added.");
+                Debug.LogWarning($"[FiFini] Renderer data not found at {RendererPath}; SSAO state not changed.");
                 return;
             }
-            EnsureSsao(renderer);
+            SetSsao(renderer, SimQualityPreset.High().Ssao);
         }
 
         static void TunePipelineAsset(UniversalRenderPipelineAsset asset)
         {
+            var preset = SimQualityPreset.High();   // the game preset
             var so = new SerializedObject(asset);
             SetBool(so, "m_SupportsHDR", true);
-            SetBool(so, "m_RequireDepthTexture", true);
             SetInt(so, "m_ColorGradingMode", 1);              // HighDynamicRange
             SetInt(so, "m_ColorGradingLutSize", 32);
             SetBool(so, "m_MainLightShadowsSupported", true);
-            SetInt(so, "m_MainLightShadowmapResolution", 4096);
-            SetFloat(so, "m_ShadowDistance", 160f);
-            SetInt(so, "m_ShadowCascadeCount", 4);
-            // Cascade ends at 6 / 20 / 60 / 160 m: crisp contact shadows near the ball, stand shadows far away.
-            SetVector3(so, "m_Cascade4Split", new Vector3(0.0375f, 0.125f, 0.375f));
             SetFloat(so, "m_CascadeBorder", 0.15f);
-            SetBool(so, "m_SoftShadowsSupported", true);
-            SetInt(so, "m_SoftShadowQuality", 3);              // High
             SetFloat(so, "m_ShadowDepthBias", 1f);
             SetFloat(so, "m_ShadowNormalBias", 0.8f);
             SetInt(so, "m_AdditionalLightsRenderingMode", 1);  // per pixel
-            SetInt(so, "m_AdditionalLightsPerObjectLimit", 8);
+            SetBool(so, "m_AdditionalLightShadowsSupported", false);
             SetBool(so, "m_ReflectionProbeBlending", true);
             SetBool(so, "m_ReflectionProbeBoxProjection", true);
+            SetBool(so, "m_UseSRPBatcher", true);
+            SetBool(so, "m_RequireOpaqueTexture", false);
+            WritePreset(so, preset);
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(asset);
         }
 
-        static void EnsureSsao(UniversalRendererData data)
+        /// <summary>Writes the URP part of a quality preset into a pipeline asset (shared with the Low asset writer).</summary>
+        public static void WritePreset(SerializedObject so, SimQualityPreset p)
         {
-            ScriptableRendererFeature ssao = null;
+            SetFloat(so, "m_ShadowDistance", p.ShadowDistance);
+            SetInt(so, "m_ShadowCascadeCount", p.ValidCascades);
+            SetFloat(so, "m_Cascade2Split", p.ValidCascade2Split);
+            SetInt(so, "m_MainLightShadowmapResolution", p.ValidShadowResolution);
+            SetBool(so, "m_SoftShadowsSupported", p.SoftShadows);
+            SetInt(so, "m_SoftShadowQuality", System.Math.Clamp(p.SoftShadowQuality, 1, 3));
+            SetInt(so, "m_MSAA", p.ValidMsaa);
+            SetFloat(so, "m_RenderScale", p.RenderScale);
+            SetInt(so, "m_AdditionalLightsPerObjectLimit", System.Math.Clamp(p.AdditionalLightsPerObject, 0, 8));
+            SetBool(so, "m_RequireDepthTexture", p.DepthTexture);
+        }
+
+        /// <summary>Switches the SSAO renderer feature of <paramref name="data"/> on or off (never adds one).</summary>
+        public static void SetSsao(UniversalRendererData data, bool active)
+        {
             foreach (var f in data.rendererFeatures)
-                if (f != null && f.GetType().FullName == SsaoTypeName) ssao = f;
-
-            if (ssao == null)
             {
-                var type = typeof(UniversalRendererData).Assembly.GetType(SsaoTypeName);
-                if (type == null)
-                {
-                    Debug.LogWarning("[FiFini] URP SSAO feature type not found; add 'Screen Space Ambient Occlusion' " +
-                                     $"to {RendererPath} by hand.");
-                    return;
-                }
-                ssao = (ScriptableRendererFeature)ScriptableObject.CreateInstance(type);
-                ssao.name = "ScreenSpaceAmbientOcclusion";
-                AssetDatabase.AddObjectToAsset(ssao, data);
-                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(ssao, out string _, out long localId);
-
-                // Same bookkeeping as URP's renderer data inspector ("Add Renderer Feature").
-                var so = new SerializedObject(data);
-                var features = so.FindProperty("m_RendererFeatures");
-                var map = so.FindProperty("m_RendererFeatureMap");
-                features.arraySize++;
-                features.GetArrayElementAtIndex(features.arraySize - 1).objectReferenceValue = ssao;
-                if (map != null)
-                {
-                    map.arraySize++;
-                    map.GetArrayElementAtIndex(map.arraySize - 1).longValue = localId;
-                }
-                so.ApplyModifiedPropertiesWithoutUndo();
-
-                // Stadium-scale defaults (URP's defaults are tuned for small interiors).
-                var fso = new SerializedObject(ssao);
-                SetFloat(fso, "m_Settings.Intensity", 1.2f);
-                SetFloat(fso, "m_Settings.Radius", 0.3f);
-                SetFloat(fso, "m_Settings.DirectLightingStrength", 0.25f);
-                SetFloat(fso, "m_Settings.Falloff", 120f);
-                fso.ApplyModifiedPropertiesWithoutUndo();
-                EditorUtility.SetDirty(ssao);
-                Debug.Log("[FiFini] Added SSAO renderer feature to " + RendererPath);
+                if (f == null || f.GetType().FullName != SsaoTypeName || f.isActive == active) continue;
+                f.SetActive(active);
+                EditorUtility.SetDirty(f);
+                EditorUtility.SetDirty(data);
             }
-            ssao.SetActive(true);
-            EditorUtility.SetDirty(data);
         }
 
         /// <summary>Global post-processing profile. Created once; later builds keep the user's tweaks.</summary>
@@ -200,12 +179,6 @@ namespace Fifini.EditorTools.Stadium
         {
             var p = so.FindProperty(name);
             if (p != null) p.floatValue = v; else Missing(so, name);
-        }
-
-        static void SetVector3(SerializedObject so, string name, Vector3 v)
-        {
-            var p = so.FindProperty(name);
-            if (p != null) p.vector3Value = v; else Missing(so, name);
         }
 
         static void Missing(SerializedObject so, string name) =>

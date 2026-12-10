@@ -6,7 +6,6 @@ using Fifini.Core.Diagnostics;
 using Fifini.Core.SetPieces;
 using Fifini.Core.Settings;
 using Fifini.Runtime.Grass;
-using Fifini.Runtime.Replay;
 using Fifini.Runtime.SetPieces;
 using UnityEngine;
 
@@ -14,7 +13,7 @@ namespace Fifini.Runtime.Diagnostics
 {
     /// <summary>
     /// Scripted performance run (Stage D, PLAN step 53). Plays <see cref="BenchmarkSchedule.Default"/> — penalty,
-    /// free kick with a wall, corner, every focus mode, slow motion, replay — for a fixed real duration and records
+    /// free kick with a wall, corner, idle with wind, slow motion — for a fixed real duration and records
     /// one <see cref="BenchmarkFrame"/> per frame: frame / CPU / GPU ms, simulation steps and ms, cloth particles and
     /// springs, grass blades, shot-solver simulations. At the end it writes
     /// <c>FiFini-benchmark-&lt;quality&gt;-&lt;time&gt;.csv</c> and <c>.txt</c> (summary) to
@@ -57,8 +56,8 @@ namespace Fifini.Runtime.Diagnostics
 
         // Restored after the run.
         SimQuality _savedQuality;
-        FocusTarget _savedFocus;
         float _savedTimeScale;
+        float _savedWindSpeed;
         SetPieceType _savedType;
         bool _savedWall;
 
@@ -99,8 +98,8 @@ namespace Fifini.Runtime.Diagnostics
             }
             var settings = host.Settings;
             _savedQuality = settings.Quality;
-            _savedFocus = settings.Focus;
             _savedTimeScale = settings.TimeScale;
+            _savedWindSpeed = settings.Wind.Speed;
             _savedType = settings.SetPiece.Type;
             _savedWall = settings.SetPiece.WallEnabled;
 
@@ -187,31 +186,21 @@ namespace Fifini.Runtime.Diagnostics
 
         void EnterSegment(BenchmarkSegment seg, SimSettings s)
         {
-            var replay = ReplayController.Instance;
-            if (seg.Action != BenchmarkAction.Replay && replay != null && replay.InReplay) replay.ExitReplay();
+            s.Wind.Speed = float.IsNaN(seg.WindSpeed) ? _savedWindSpeed : seg.WindSpeed;
             switch (seg.Action)
             {
                 case BenchmarkAction.SetPiece:
-                    s.Focus = FocusTarget.Full;
                     s.TimeScale = 1f;
                     ConfigureAndKick(s, seg.SetPiece, seg.Wall);
                     break;
-                case BenchmarkAction.Focus:
-                    s.Focus = seg.Focus;
-                    s.TimeScale = 1f;
-                    // Something moving in every close-up: a penalty (ball, net, player); flag and grass have the wind.
-                    ConfigureAndKick(s, SetPieceType.Penalty, false);
-                    break;
                 case BenchmarkAction.SlowMotion:
-                    s.Focus = seg.Focus;
                     s.TimeScale = seg.TimeScale;
                     ConfigureAndKick(s, seg.SetPiece, seg.Wall);
                     break;
-                case BenchmarkAction.Replay:
-                    s.Focus = FocusTarget.Full;
+                case BenchmarkAction.Idle:
                     s.TimeScale = 1f;
                     _kickAt = float.NaN;
-                    if (replay != null && !replay.InReplay) replay.EnterReplay();
+                    if (_director != null) _director.ResetToSetup();
                     break;
             }
         }
@@ -263,13 +252,11 @@ namespace Fifini.Runtime.Diagnostics
         void Restore()
         {
             var host = SimulationHost.Instance;
-            var replay = ReplayController.Instance;
-            if (replay != null && replay.InReplay) replay.ExitReplay();
             if (host == null || host.Settings == null) return;
             var s = host.Settings;
             s.Quality = _savedQuality;
-            s.Focus = _savedFocus;
             s.TimeScale = _savedTimeScale;
+            s.Wind.Speed = _savedWindSpeed;
             s.SetPiece.Type = _savedType;
             s.SetPiece.WallEnabled = _savedWall;
             if (_director != null) _director.ResetToSetup();

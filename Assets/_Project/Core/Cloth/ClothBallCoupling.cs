@@ -28,6 +28,7 @@ namespace Fifini.Core.Cloth
             if (!Cloth.Colliders.Contains(Ball.Shape)) Cloth.Colliders.Add(Ball.Shape);
             Cloth.Contact += OnContact;
             Cloth.Stepped += OnStepped;
+            Cloth.SleepChanged += OnSleepChanged;
         }
 
         public ClothSystem Cloth { get; }
@@ -122,10 +123,22 @@ namespace Fifini.Core.Cloth
             ImpulseApplied?.Invoke(j);
         }
 
+        // A sleeping cloth raises no Stepped events: clear the last step's contact state so InContact does not stick.
+        void OnSleepChanged(bool asleep)
+        {
+            if (!asleep) return;
+            _impulse = Vector3.Zero;
+            _rigidNormal = Vector3.Zero;
+            _contacts = 0;
+            LastContactCount = 0;
+            LastImpulse = Vector3.Zero;
+        }
+
         public void Dispose()
         {
             Cloth.Contact -= OnContact;
             Cloth.Stepped -= OnStepped;
+            Cloth.SleepChanged -= OnSleepChanged;
             Cloth.Colliders.Remove(Ball.Shape);
         }
 

@@ -10,9 +10,9 @@ namespace Fifini.Runtime.Diagnostics
     /// Applies <see cref="SimSettings.Quality"/> (the UI's Quality dropdown) to rendering (Stage D). Simulation-side
     /// changes need nothing here: grass and cloth read the preset themselves (<see cref="SimQualityPreset"/>).
     /// <list type="bullet">
-    /// <item>URP: swaps between two pipeline assets written by the editor step (High = FifiniURP, Low =
-    /// FifiniURP_Low: shadow distance / cascades / map size, soft-shadow quality, MSAA, light limit, and a renderer
-    /// copy without SSAO). Swapping assets instead of editing one at runtime keeps the project's assets untouched
+    /// <item>URP: swaps between two pipeline assets written by the editor step (High = FifiniURP = the "Game"
+    /// preset, Low = FifiniURP_Low, cheaper still: shadow distance / cascades / map size, soft shadows, MSAA, light
+    /// limit; neither uses SSAO). Swapping assets instead of editing one at runtime keeps the project's assets untouched
     /// in play mode.</item>
     /// <item>Post-processing: bloom and the grading extras are switched on the scene volumes' runtime profile
     /// copies (<see cref="Volume.profile"/>), never on the shared asset.</item>

@@ -46,19 +46,33 @@ namespace Fifini.EditorTools.Stadium
         {
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             var shader = FindShader(shaderName);
-            if (mat != null && mat.shader == shader) return mat;
+            if (mat != null && mat.shader == shader) return EnableInstancing(mat);
             if (mat != null)
             {
                 mat.shader = shader;
                 init?.Invoke(mat);
+                EnableInstancing(mat);
                 EditorUtility.SetDirty(mat);
                 return mat;
             }
             EnsureFolder(System.IO.Path.GetDirectoryName(path)?.Replace('\\', '/'));
             mat = new Material(shader) { name = System.IO.Path.GetFileNameWithoutExtension(path) };
             init?.Invoke(mat);
+            EnableInstancing(mat);
             AssetDatabase.CreateAsset(mat, path);
             return mat;
+        }
+
+        /// <summary>GPU instancing on (G1d): repeated objects that are not static-batched (or when the SRP batcher
+        /// is off) draw in one call. Applied on every build, also to existing materials.</summary>
+        public static Material EnableInstancing(Material m)
+        {
+            if (m != null && !m.enableInstancing)
+            {
+                m.enableInstancing = true;
+                EditorUtility.SetDirty(m);
+            }
+            return m;
         }
 
         /// <summary>URP Lit material with the given colour / metallic / smoothness (created once).</summary>
@@ -141,10 +155,13 @@ namespace Fifini.EditorTools.Stadium
             return go;
         }
 
+        /// <summary>Marks decoration that never moves as static, including batching-static (G1d): Unity merges the
+        /// meshes that share a material when the scene loads / at build time, which cuts the stadium's draw calls.
+        /// Don't use it on objects that move or are enabled/disabled per frame.</summary>
         public static void MarkStatic(GameObject go)
         {
             GameObjectUtility.SetStaticEditorFlags(go,
-                StaticEditorFlags.ReflectionProbeStatic | StaticEditorFlags.OccludeeStatic);
+                StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic | StaticEditorFlags.OccludeeStatic);
             foreach (Transform child in go.transform) MarkStatic(child.gameObject);
         }
     }

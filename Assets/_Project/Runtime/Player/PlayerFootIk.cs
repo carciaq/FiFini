@@ -24,9 +24,6 @@ namespace Fifini.Runtime.Player
         [Tooltip("The ankle never goes below this height, m.")]
         [SerializeField] float minAnkleHeight = 0.065f;
 
-        [Tooltip("Draw the goals with the Skeleton overlay.")]
-        [SerializeField] bool drawGoals = true;
-
         struct Leg
         {
             public Transform Upper, Lower, Foot, Toes;
@@ -149,19 +146,6 @@ namespace Fifini.Runtime.Player
             Vector3 k2 = leg.Lower.position, a2 = leg.Foot.position;
             leg.Lower.rotation = Quaternion.FromToRotation(a2 - k2, newAnkle.ToUnity() - k2) * leg.Lower.rotation;
             leg.Foot.rotation = footRotation;
-
-            if (drawGoals && OverlaysOn())
-            {
-                Color c = goal.Kick ? new Color(1f, 0.4f, 0.1f) : new Color(0.3f, 0.8f, 1f);
-                DebugLines.Circle(goal.Target, Vector3.up, 0.05f + 0.05f * goal.Weight, c, 16);
-                DebugLines.Line(ankle, desired, c);
-            }
-        }
-
-        static bool OverlaysOn()
-        {
-            var host = SimulationHost.Instance;
-            return host != null && host.Settings != null && host.Settings.Has(Fifini.Core.Settings.DebugOverlays.Skeleton);
         }
     }
 }
