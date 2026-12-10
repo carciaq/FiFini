@@ -13,8 +13,8 @@ namespace Fifini.EditorTools
     /// C1 scene content: the kicker at the set-piece position (start of the planned penalty run-up) and the goalkeeper
     /// on the goal line, both built from Player.fbx with their kit, registered as <see cref="SceneKeys.Kicker"/> and
     /// <see cref="SceneKeys.Goalkeeper"/>. Each character gets: <see cref="PlayerCharacter"/> (Animator stepped by the
-    /// simulation clock), <see cref="PlayerFootIk"/>, <see cref="BodyCapsules"/>, the shirt (our cloth + renderer, the
-    /// skinned shirt with the Unity Cloth comparison, <see cref="PlayerShirt"/> switch), and
+    /// simulation clock), <see cref="PlayerFootIk"/>, the shirt (a plain skinned mesh with the Fifini/Shirt ripple
+    /// shader, <see cref="PlayerShirt"/> feeds it the player's speed; no cloth simulation), and
     /// <see cref="KickSequence"/> (C2's <c>ISetPieceKicker</c>) or <see cref="GoalkeeperController"/> (<c>ISetPieceKeeper</c>).
     /// A <see cref="PlayerWall"/> of six defender copies is C2's wall visual. Registering the Kicker / Goalkeeper keys
     /// before C2's step (800) makes it skip its mannequins; at runtime the director picks these actors (priority 10)
@@ -24,7 +24,7 @@ namespace Fifini.EditorTools
     public sealed class PlayerSceneStep : ISceneBuildStep
     {
         public int Order => 700;
-        public string Name => "Player (kicker + goalkeeper, kit, shirt cloth)";
+        public string Name => "Player (kicker + goalkeeper, kit, skinned shirt)";
 
         public void Build(SceneBuildContext ctx)
         {
@@ -65,7 +65,7 @@ namespace Fifini.EditorTools
             keeper.transform.SetPositionAndRotation(new Vector3(0f, 0f, 0.3f), Quaternion.LookRotation(Vector3.forward));
             ctx.Register(SceneKeys.Goalkeeper, keeper);
 
-            // Free-kick wall visual: six defender copies (skinned shirt, no cloth), hidden until the director shows them.
+            // Free-kick wall visual: six defender copies (skinned shirt), hidden until the director shows them.
             var wallRoot = ctx.Create("Wall (players)", ctx.Characters);
             var members = new System.Collections.Generic.List<PlayerCharacter>();
             for (int i = 0; i < 6; i++)
@@ -109,17 +109,8 @@ namespace Fifini.EditorTools
             foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 if (smr != body) smr.gameObject.SetActive(false);
 
-            var shirtGo = new GameObject("Shirt (skinned)");
-            shirtGo.transform.SetParent(body.transform.parent, false);
-            shirtGo.transform.localPosition = body.transform.localPosition;
-            shirtGo.transform.localRotation = body.transform.localRotation;
-            shirtGo.transform.localScale = body.transform.localScale;
-            var shirt = shirtGo.AddComponent<SkinnedMeshRenderer>();
-            shirt.sharedMesh = assets.Shirt;
-            shirt.bones = body.bones;
-            shirt.rootBone = body.rootBone;
-            shirt.sharedMaterial = kit.Shirt;
-            shirt.updateWhenOffscreen = true;
+            var shirt = CreateShirt(body, assets, kit);
+            go.AddComponent<PlayerShirt>().Configure(shirt);
 
             var character = go.AddComponent<PlayerCharacter>();
             character.Configure(null, $"wall-{index}");
@@ -148,46 +139,35 @@ namespace Fifini.EditorTools
             foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 if (smr != body) smr.gameObject.SetActive(false);
 
-            // Collision capsules for the shirt.
-            var capsules = go.AddComponent<BodyCapsules>();
-            capsules.SetDefinitions(animator, assets.Body.capsules);
-
-            // Skinned shirt (source of the cloth targets; also the Unity Cloth comparison and the "skinned" mode).
-            var skinnedGo = new GameObject("Shirt (skinned / Unity Cloth)");
-            skinnedGo.transform.SetParent(body.transform.parent, false);
-            skinnedGo.transform.localPosition = body.transform.localPosition;
-            skinnedGo.transform.localRotation = body.transform.localRotation;
-            skinnedGo.transform.localScale = body.transform.localScale;
-            var skinned = skinnedGo.AddComponent<SkinnedMeshRenderer>();
-            skinned.sharedMesh = assets.Shirt;
-            skinned.bones = body.bones;
-            skinned.rootBone = body.rootBone;
-            skinned.sharedMaterial = kit.Shirt;
-            skinned.updateWhenOffscreen = true;
-            skinned.shadowCastingMode = ShadowCastingMode.On;
-            var unityCloth = skinnedGo.AddComponent<UnityClothShirt>();
-            unityCloth.Configure(capsules);
+            // Skinned shirt following the bones; the Fifini/Shirt shader adds the wind/speed ripple.
+            var shirt = CreateShirt(body, assets, kit);
+            shirt.shadowCastingMode = ShadowCastingMode.On;
+            go.AddComponent<PlayerShirt>().Configure(shirt);
 
             // Character driver + foot IK.
             var ik = go.AddComponent<PlayerFootIk>();
             var character = go.AddComponent<PlayerCharacter>();
             string id = keeper ? "keeper" : "kicker";
             character.Configure(ik, id);
-
-            // Our cloth shirt.
-            var clothGo = new GameObject("Shirt (FiFini cloth)");
-            clothGo.transform.SetParent(go.transform, false);
-            clothGo.AddComponent<MeshFilter>();
-            var clothRenderer = clothGo.AddComponent<MeshRenderer>();
-            clothRenderer.sharedMaterial = kit.Shirt;
-            clothRenderer.shadowCastingMode = ShadowCastingMode.On;
-            var cloth = clothGo.AddComponent<PlayerShirtCloth>();
-            cloth.Configure(character, skinned, capsules, id + "-shirt");
-            clothGo.AddComponent<PlayerShirtRenderer>().Source = cloth;
-
-            var shirt = go.AddComponent<PlayerShirt>();
-            shirt.Configure(cloth, skinned, unityCloth, ShirtSimulation.FifiniCloth);
             return go;
+        }
+
+        /// <summary>The shirt as a skinned mesh on the body's bones (same transform as the body renderer).</summary>
+        static SkinnedMeshRenderer CreateShirt(SkinnedMeshRenderer body, PlayerAssets.Bundle assets,
+                                               PlayerKitMaterials.KitMaterials kit)
+        {
+            var shirtGo = new GameObject("Shirt (skinned)");
+            shirtGo.transform.SetParent(body.transform.parent, false);
+            shirtGo.transform.localPosition = body.transform.localPosition;
+            shirtGo.transform.localRotation = body.transform.localRotation;
+            shirtGo.transform.localScale = body.transform.localScale;
+            var shirt = shirtGo.AddComponent<SkinnedMeshRenderer>();
+            shirt.sharedMesh = assets.Shirt;
+            shirt.bones = body.bones;
+            shirt.rootBone = body.rootBone;
+            shirt.sharedMaterial = kit.Shirt;
+            shirt.updateWhenOffscreen = true;
+            return shirt;
         }
     }
 }

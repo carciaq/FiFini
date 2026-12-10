@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Fifini.Core.Physics;
-using Fifini.Core.Settings;
 using UnityEngine;
 
 namespace Fifini.Runtime.Player
@@ -19,10 +18,11 @@ namespace Fifini.Runtime.Player
     }
 
     /// <summary>
-    /// Collision capsules that follow the player's bones (chest, spine, upper and lower arms) for the shirt cloth:
-    /// Core <see cref="CapsuleShape"/>s for our solver (with surface velocities) and, on request, Unity
-    /// <see cref="CapsuleCollider"/>s for the Unity Cloth comparison. Sizes are fitted to the body mesh by the editor
-    /// tools (FiFini ▸ Player ▸ Build Player Assets). Drawn with the Colliders overlay.
+    /// Optional collision capsules that follow the player's bones, as Core <see cref="CapsuleShape"/>s with surface
+    /// velocities (definitions fitted to the body mesh by FiFini ▸ Player ▸ Build Player Assets). Nothing moves them
+    /// by itself: whoever collides with them calls <see cref="UpdateShapes"/> when it needs them. The scene build no
+    /// longer adds this component (the shirt is not simulated any more, and the ball collides with the set-piece
+    /// director's own keeper/wall shapes); it is kept for a future use such as keeper-hand contacts.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class BodyCapsules : MonoBehaviour
@@ -30,12 +30,8 @@ namespace Fifini.Runtime.Player
         [SerializeField] Animator animator;
         [SerializeField] List<BodyCapsuleDef> capsules = new List<BodyCapsuleDef>();
 
-        static readonly Color OverlayColor = new Color(0.2f, 1f, 0.6f);
-
         readonly List<CapsuleShape> _shapes = new List<CapsuleShape>();
         Transform[] _a, _b;
-        CapsuleCollider[] _colliders;
-        Transform _colliderRoot;
         float _lastUpdate = float.NaN;
 
         public IReadOnlyList<CapsuleShape> Shapes
@@ -98,7 +94,7 @@ namespace Fifini.Runtime.Player
                                local.z / Mathf.Max(1e-6f, Mathf.Abs(s.z)));
         }
 
-        /// <summary>Moves the Core shapes to the bones and sets their surface velocities. Call once per step.</summary>
+        /// <summary>Moves the Core shapes to the bones and sets their surface velocities (call when you need them).</summary>
         public void UpdateShapes(float dt)
         {
             if (_a == null || _a.Length != capsules.Count) { Resolve(); return; }
@@ -123,75 +119,6 @@ namespace Fifini.Runtime.Player
                 s.Radius = capsules[i].radius;
             }
             _lastUpdate = dt;
-        }
-
-        /// <summary>Unity colliders matching the capsules (created once, kept in sync every frame).</summary>
-        public CapsuleCollider[] EnsureUnityColliders()
-        {
-            if (_colliders != null && _colliders.Length == capsules.Count) return _colliders;
-            if (_colliderRoot == null)
-            {
-                var root = new GameObject("Cloth colliders (Unity Cloth)");
-                root.transform.SetParent(transform, false);
-                _colliderRoot = root.transform;
-            }
-            _colliders = new CapsuleCollider[capsules.Count];
-            for (int i = 0; i < capsules.Count; i++)
-            {
-                var go = new GameObject(string.IsNullOrEmpty(capsules[i].name) ? $"Capsule {i}" : capsules[i].name);
-                go.transform.SetParent(_colliderRoot, false);
-                var c = go.AddComponent<CapsuleCollider>();
-                c.direction = 1;
-                _colliders[i] = c;
-            }
-            SyncUnityColliders();
-            return _colliders;
-        }
-
-        void SyncUnityColliders()
-        {
-            if (_colliders == null) return;
-            for (int i = 0; i < _colliders.Length; i++)
-            {
-                var c = _colliders[i];
-                if (c == null) continue;
-                Endpoints(i, out var a, out var b);
-                Vector3 axis = b - a;
-                var t = c.transform;
-                t.SetPositionAndRotation(0.5f * (a + b),
-                    axis.sqrMagnitude > 1e-8f ? Quaternion.FromToRotation(Vector3.up, axis) : Quaternion.identity);
-                float scale = Mathf.Max(1e-6f, t.lossyScale.y);
-                float r = capsules[i].radius;
-                c.radius = r / scale;
-                c.height = (axis.magnitude + 2f * r) / scale;
-                c.center = Vector3.zero;
-            }
-        }
-
-        void LateUpdate()
-        {
-            SyncUnityColliders();
-            var host = SimulationHost.Instance;
-            if (host == null || host.Settings == null || !host.Settings.Has(DebugOverlays.Colliders)) return;
-            for (int i = 0; i < capsules.Count; i++)
-            {
-                Endpoints(i, out var a, out var b);
-                DrawCapsule(a, b, capsules[i].radius);
-            }
-        }
-
-        static void DrawCapsule(Vector3 a, Vector3 b, float r)
-        {
-            Vector3 axis = b - a;
-            Vector3 dir = axis.sqrMagnitude > 1e-8f ? axis.normalized : Vector3.up;
-            Vector3 side = Vector3.Cross(dir, Mathf.Abs(dir.y) < 0.95f ? Vector3.up : Vector3.right).normalized * r;
-            Vector3 side2 = Vector3.Cross(dir, side);
-            DebugLines.Line(a + side, b + side, OverlayColor);
-            DebugLines.Line(a - side, b - side, OverlayColor);
-            DebugLines.Line(a + side2, b + side2, OverlayColor);
-            DebugLines.Line(a - side2, b - side2, OverlayColor);
-            DebugLines.Circle(a, dir, r, OverlayColor, 12);
-            DebugLines.Circle(b, dir, r, OverlayColor, 12);
         }
     }
 }

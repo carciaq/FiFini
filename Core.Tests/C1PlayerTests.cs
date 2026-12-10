@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using Fifini.Core.Cloth;
-using Fifini.Core.Physics;
 using Fifini.Core.Player;
 using Fifini.Core.SetPieces;
 using Xunit;
@@ -336,93 +334,55 @@ namespace Fifini.Core.Tests
         }
 
         [Fact]
-        public void TopologyWeldsTheSeamAndBuildsSprings()
+        public void ShirtMotionMeasuresSmoothedGroundSpeed()
         {
+            var m = new ShirtMotion { SmoothingTime = 0.1f };
+            Assert.Equal(0f, m.Update(new Vector3(0, 1, 0), 0f));
+            // Jogging at 4 m/s along +Z (vertical bobbing is ignored) for 1 s at 60 Hz: converges to 4.
+            float s = 0f;
+            for (int i = 1; i <= 60; i++)
+            {
+                float t = i / 60f;
+                s = m.Update(new Vector3(0, 1f + 0.05f * MathF.Sin(20f * t), 4f * t), t);
+            }
+            Assert.InRange(s, 3.9f, 4.01f);
+
+            // Paused (time does not move): the speed is kept, even if the player is moved.
+            Assert.Equal(s, m.Update(new Vector3(0, 1, 4.2f), 1f));
+
+            // Teleport (placement for the next shot): back to rest.
+            Assert.Equal(0f, m.Update(new Vector3(10, 1, 20), 1.1f));
+
+            // Time going backwards (clock reset): restart at rest, no huge speed from the jump.
+            m.Update(new Vector3(10, 1, 20.3f), 1.2f);
+            Assert.True(m.Speed > 0f);
+            Assert.Equal(0f, m.Update(new Vector3(0, 1, 0), 0f));
+            Assert.Equal(0f, m.Update(new Vector3(0, 1, 0.001f), 0.5f), 2);
+
+            // Non-finite input is ignored; raw speed is clamped.
+            Assert.Equal(m.Speed, m.Update(new Vector3(float.NaN, 0, 0), 0.6f));
+            var fast = new ShirtMotion { SmoothingTime = 0f, MaxSpeed = 8f, TeleportDistance = 5f };
+            fast.Update(Vector3.Zero, 0f);
+            Assert.Equal(8f, fast.Update(new Vector3(0, 0, 1f), 0.05f), 4);
+        }
+
+        [Fact]
+        public void RippleMaskIsZeroAtTheCollarAndOneAtHemAndCuffs()
+        {
+            // The shirt shader reads ShirtMeshData.Stiffness (UV2.x) as its ripple mask.
             var (body, sk) = CylinderBody();
             var s = new ShirtFitSettings();
             var shirt = ShirtMeshBuilder.Build(body, sk, s);
-            var topo = ShirtClothTopology.Build(shirt.Positions, shirt.Triangles, shirt.UVs);
-            int expected = s.Segments * s.Rings + 2 * s.SleeveSegments * s.SleeveRings;
-            Assert.Equal(expected, topo.ParticleCount);
-            Assert.Equal(shirt.VertexCount, topo.ParticleOfVertex.Length);
-            // Seam column maps onto the first column.
             int cols = s.Segments + 1;
-            Assert.Equal(topo.ParticleOfVertex[0], topo.ParticleOfVertex[cols - 1]);
-            int structural = 0, bend = 0;
-            foreach (var sp in topo.Mesh.Springs)
+            for (int i = 0; i < cols; i++)
             {
-                if (sp.Type == SpringType.Structural) structural++;
-                if (sp.Type == SpringType.Bend) bend++;
-                Assert.True(sp.RestLength > 0f);
+                Assert.Equal(1f, shirt.Stiffness[i], 4);                                    // hem ring
+                Assert.Equal(0f, shirt.Stiffness[(s.Rings - 1) * cols + i], 4);             // collar ring
             }
-            Assert.True(structural > topo.ParticleCount * 2, $"structural {structural}");
-            Assert.True(bend > topo.ParticleCount, $"bend {bend}");
-            for (int v = 0; v < shirt.VertexCount; v++)
-                Assert.Equal(0f, Vector3.Distance(shirt.Positions[v], topo.Mesh.Positions[topo.ParticleOfVertex[v]]), 4);
-        }
-
-        [Fact]
-        public void MaxDistanceProjection()
-        {
-            var pos = new[] { new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 0.03f, 0) };
-            var prev = (Vector3[])pos.Clone();
-            var targets = new[] { Vector3.Zero, Vector3.Zero, Vector3.Zero };
-            var max = new[] { 0.1f, 0.1f, 0.05f };
-            int n = ShirtMaxDistance.Project(pos, prev, targets, max, 0f);
-            Assert.Equal(1, n);
-            Assert.Equal(0.1f, pos[1].Length(), 5);
-            Assert.True(Vector3.Distance(pos[1], prev[1]) < 1e-6f); // velocityKeep 0: no velocity added
-            Assert.Equal(0.03f, pos[2].Y, 6);         // inside: untouched
-
-            Assert.Equal(0f, ShirtMaxDistance.FromStiffness(0f, 0.05f), 6);
-            Assert.Equal(0.05f, ShirtMaxDistance.FromStiffness(1f, 0.05f), 6);
-            Assert.True(ShirtMaxDistance.FromStiffness(0.5f, 0.05f) < 0.025f);
-        }
-
-        [Fact]
-        public void ShirtClothFollowsMovingBodyWithinMaxDistance()
-        {
-            var (body, sk) = CylinderBody();
-            var shirt = ShirtMeshBuilder.Build(body, sk);
-            var topo = ShirtClothTopology.Build(shirt.Positions, shirt.Triangles, shirt.UVs);
-            var env = new PhysicsEnvironment();
-            var cloth = new ClothSystem("shirt", topo.Mesh, ClothPresets.CottonShirt(), env);
-            int n = cloth.ParticleCount;
-            var maxD = new float[n];
-            for (int k = 0; k < n; k++)
-            {
-                maxD[k] = ShirtMaxDistance.FromStiffness(shirt.Stiffness[topo.VertexOfParticle[k]], 0.05f);
-                if (maxD[k] < ShirtMaxDistance.PinThreshold) cloth.Pin(k);
-            }
-            var torsoCapsule = new CapsuleShape { A = new Vector3(0, 0.9f, 0), B = new Vector3(0, 1.4f, 0), Radius = 0.1f };
-            cloth.Colliders.Add(torsoCapsule);
-
-            var targets = new Vector3[n];
-            const float dt = 1f / 120f;
-            for (int step = 0; step < 240; step++)
-            {
-                float t = step * dt;
-                // The body jogs forward at 3 m/s and sways sideways.
-                Vector3 offset = new Vector3(0.1f * MathF.Sin(6f * t), 0f, 3f * t);
-                for (int k = 0; k < n; k++)
-                {
-                    targets[k] = topo.Mesh.Positions[k] + offset;
-                    if (cloth.IsPinned(k)) cloth.SetPinTarget(k, targets[k]);
-                }
-                torsoCapsule.A = new Vector3(0, 0.9f, 0) + offset;
-                torsoCapsule.B = new Vector3(0, 1.4f, 0) + offset;
-                cloth.Step(dt, t);
-                ShirtMaxDistance.Project(cloth.Positions, cloth.PreviousPositions, targets, maxD, 0.5f);
-            }
-            Assert.Equal(0, cloth.RecoveryCount);
-            float maxFree = 0f;
-            for (int k = 0; k < n; k++)
-            {
-                float d = Vector3.Distance(cloth.Positions[k], targets[k]);
-                Assert.True(d <= maxD[k] + 1e-4f, $"particle {k} is {d:F3} m from its target (max {maxD[k]:F3})");
-                if (!cloth.IsPinned(k)) maxFree = MathF.Max(maxFree, d);
-            }
-            Assert.True(maxFree > 0.005f, "free particles should move relative to the skinned shape");
+            for (int v = 0; v < shirt.VertexCount; v++) Assert.InRange(shirt.Stiffness[v], 0f, 1f);
+            // Increases from collar to hem along the torso.
+            for (int j = 1; j < s.Rings; j++)
+                Assert.True(shirt.Stiffness[j * cols] <= shirt.Stiffness[(j - 1) * cols] + 1e-5f, $"ring {j}");
         }
     }
 

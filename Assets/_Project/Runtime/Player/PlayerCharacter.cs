@@ -6,11 +6,16 @@ using UnityEngine;
 namespace Fifini.Runtime.Player
 {
     /// <summary>
-    /// Drives a humanoid character from the simulation clock. Every fixed step (120 Hz) the Animator is updated by
-    /// the step's dt (the Animator component itself is disabled, so Unity's frame time never moves it), root motion
-    /// is handed to whoever controls the character (<see cref="RootMotionOverride"/>: the kick sequence follows its
-    /// run-up path, the goalkeeper scales its dive) or applied as is, then the foot IK runs. Slow motion and pause
-    /// therefore affect the player exactly like the ball and the cloth, and the shirt sees the bones of the same step.
+    /// Drives a humanoid character from the simulation clock. The Animator component itself is disabled (Unity's frame
+    /// time never moves it); <see cref="AdvanceTo"/> updates it by the simulated time elapsed, root motion is handed to
+    /// whoever controls the character (<see cref="RootMotionOverride"/>: the kick sequence follows its run-up path,
+    /// the goalkeeper scales its dive) or applied as is, then the foot IK runs. Slow motion and pause therefore affect
+    /// the player exactly like the ball.
+    ///
+    /// Cost: by default the character animates <b>once per rendered frame</b>, up to the clock's current time (idle,
+    /// keeper, wall: purely visual). Only while <see cref="FixedStepAnimation"/> is on (the kicker's run-up and kick
+    /// until foot contact, set by <see cref="KickSequence"/>) does it animate every fixed step (120 Hz), so the foot
+    /// meets the ball at the exact step the ball is launched.
     ///
     /// The animation event <c>OnFootContact</c> (added to the kick clips by the editor tools) is forwarded as
     /// <see cref="FootContact"/>.
@@ -49,6 +54,12 @@ namespace Fifini.Runtime.Player
 
         /// <summary>Raised after the foot IK of every update (bones are final for this step).</summary>
         public event Action AfterIk;
+
+        /// <summary>
+        /// Animate every fixed step (120 Hz) instead of once per rendered frame. Turn on only while an animation event
+        /// must land on an exact simulation step (kick contact); per-frame animation is several times cheaper.
+        /// </summary>
+        public bool FixedStepAnimation { get; set; }
 
         /// <summary>Simulation time up to which the character has been animated.</summary>
         public float AnimationTime => _animTime;
@@ -103,7 +114,15 @@ namespace Fifini.Runtime.Player
         void Update()
         {
             if (!_registered) TryRegister();
-            if (driveFromSimClock) return;
+            if (driveFromSimClock)
+            {
+                // Per-frame animation up to the clock's time (SimulationHost advanced it earlier this frame, order -1000).
+                // A no-op when the fixed steps already animated up to now.
+                if (_registered && _host != null && _host.Clock != null)
+                    using (Fifini.Runtime.Diagnostics.FifiniProfiling.Measure(Fifini.Core.Diagnostics.SimSystem.Player))
+                        AdvanceTo(_host.Clock.Time);
+                return;
+            }
             Animator.enabled = true;
             var s = Settings;
             Animator.speed = s == null ? 1f : (s.Paused ? 0f : Mathf.Max(0f, s.TimeScale));
@@ -115,18 +134,23 @@ namespace Fifini.Runtime.Player
             AfterAnimation(Time.deltaTime * Animator.speed);
         }
 
-        /// <summary>ISimulated: animate up to the end of this step (no-op if someone already did, e.g. the shirt).</summary>
-        public void Step(float dt, float time) => AdvanceTo(time + dt);
+        /// <summary>ISimulated: animate up to the end of this step, only while <see cref="FixedStepAnimation"/> is on.</summary>
+        public void Step(float dt, float time)
+        {
+            if (FixedStepAnimation) AdvanceTo(time + dt);
+        }
 
         /// <summary>
-        /// Animates the character up to simulation time <paramref name="time"/>. Several systems call this in the same
-        /// step (the character itself, its shirt); only the first call animates.
+        /// Animates the character up to simulation time <paramref name="time"/>. Several callers may ask for the same
+        /// time (the fixed step, then the per-frame update); only the first call animates.
         /// </summary>
         public void AdvanceTo(float time)
         {
             if (!driveFromSimClock || !isActiveAndEnabled) return;
             if (float.IsNaN(_animTime)) _animTime = time;
             float dt = time - _animTime;
+            // The clock went back (reset, replay seek): continue from there instead of freezing until it catches up.
+            if (dt < -0.25f) { _animTime = time; return; }
             if (dt <= 1e-6f) return;
             _animTime = time;
             _stepDt = dt;

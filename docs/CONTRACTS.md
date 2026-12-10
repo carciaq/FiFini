@@ -98,8 +98,17 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 
 ### Player — `Fifini.Core.Player` (C1)
 - Pure math behind the player: `KickClipProfile`, `KickApproachPlanner` / `ApproachPath` / `KickPlan`,
-  `FootContactDetector`, `TwoBoneIkSolver`, `ShirtMeshBuilder`, `ShirtClothTopology`, `ShirtMaxDistance`,
-  `ReplayAnimState`.
+  `FootContactDetector`, `TwoBoneIkSolver`, `ShirtMeshBuilder`, `ShirtMotion`, `ReplayAnimState`.
+- (G1c) **No shirt cloth simulation.** `ShirtClothTopology` and `ShirtMaxDistance` are deleted (with the runtime
+  `PlayerShirtCloth`, `PlayerShirtRenderer`, `UnityClothShirt`). The shirt is a plain skinned mesh drawn with
+  `Fifini/Shirt` (`Rendering/Player/FifiniShirt.shader`): a vertex ripple from `FifiniWind` and the player's speed,
+  weighted by `ShirtMeshData.Stiffness` (= mesh UV2.x, 0 collar … 1 hem/cuffs). Runtime `PlayerShirt` measures the
+  speed per frame on simulated time (`ShirtMotion`) and sets `_ShirtSpeed` / `_ShirtRippleScale` through a
+  MaterialPropertyBlock. Kit/body materials use URP Lit.
+- (G1c) `PlayerCharacter` animates **once per rendered frame** up to `SimClock.Time`; it animates every fixed step only
+  while `FixedStepAnimation` is on (`KickSequence` sets it from the run-up until foot contact, so the contact lands on
+  an exact step). `BodyCapsules` is no longer added to the players (nothing collides with it); the ball collides with
+  the set-piece director's own keeper/wall shapes.
 
 ### Settings — `Fifini.Core.Settings`
 - `SimSettings`: the single source of truth for every tweakable value (`Physics`, `Wind`, `Ball`, cloth

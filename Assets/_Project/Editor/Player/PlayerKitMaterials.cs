@@ -1,5 +1,4 @@
 using System.IO;
-using Fifini.Runtime.Shading;
 using UnityEditor;
 using UnityEngine;
 
@@ -43,8 +42,9 @@ namespace Fifini.EditorTools
     }
 
     /// <summary>
-    /// Procedural kit textures (PNG under Rendering/Player/Textures) and <c>Fifini/Shaded</c> materials (under
-    /// Rendering/Player/Materials), so the player follows the Flat / Gouraud / Phong / PBR modes:
+    /// Procedural kit textures (PNG under Rendering/Player/Textures) and materials (under Rendering/Player/Materials):
+    /// URP Lit for the body regions, <c>Fifini/Shirt</c> (URP lit + wind/speed vertex ripple,
+    /// Rendering/Player/FifiniShirt.shader) for the shirt:
     /// <list type="bullet">
     /// <item>Shirt albedo in the generated shirt's UV layout (torso: U 0–0.8 around the body starting at the left side,
     /// front centre at 0.2, back centre at 0.6, V hem → collar; sleeves: U 0.8–1, left V 0–0.5, right V 0.5–1):
@@ -55,6 +55,8 @@ namespace Fifini.EditorTools
     public static class PlayerKitMaterials
     {
         public const int ShirtTextureSize = 1024;
+        public const string UrpLitShaderName = "Universal Render Pipeline/Lit";
+        public const string ShirtShaderName = "Fifini/Shirt";
         public static readonly Color Skin = new Color(0.78f, 0.58f, 0.45f);
 
         public sealed class KitMaterials
@@ -77,7 +79,7 @@ namespace Fifini.EditorTools
 
             var result = new KitMaterials
             {
-                Shirt = Material($"Shirt{kit.Name}", Color.white, 0.28f, 0f, albedo, normal, true),
+                Shirt = Material($"Shirt{kit.Name}", Color.white, 0.28f, 0f, albedo, normal, true, ShirtShaderName),
                 Body = new[]
                 {
                     Material("Skin", Skin, 0.38f, 0f, null, null, false),
@@ -92,10 +94,15 @@ namespace Fifini.EditorTools
         }
 
         static Material Material(string name, Color color, float smoothness, float metallic, Texture2D albedo,
-                                 Texture2D normal, bool doubleSided)
+                                 Texture2D normal, bool doubleSided, string shaderName = UrpLitShaderName)
         {
             string path = $"{PlayerPaths.MaterialFolder}/{name}.mat";
-            var shader = FifiniShadedMaterials.FindShader() ?? Shader.Find(FifiniShadedMaterials.UrpLitShaderName);
+            var shader = Shader.Find(shaderName);
+            if (shader == null)
+            {
+                Debug.LogWarning($"[FiFini] Shader '{shaderName}' not found; {name} uses URP Lit.");
+                shader = Shader.Find(UrpLitShaderName);
+            }
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             bool create = mat == null;
             if (create) mat = new Material(shader) { name = name };

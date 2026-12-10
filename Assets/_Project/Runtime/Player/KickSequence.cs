@@ -64,8 +64,6 @@ namespace Fifini.Runtime.Player
         [SerializeField] bool log = true;
 
         readonly Dictionary<KickStyle, KickClipProfile> _profiles = new Dictionary<KickStyle, KickClipProfile>();
-        readonly List<Vector3> _pathPoints = new List<Vector3>();
-        readonly List<NVector3> _pathSamples = new List<NVector3>();
         Phase _phase;
         KickStyle _style;
         KickClipProfile _profile;
@@ -203,10 +201,8 @@ namespace Fifini.Runtime.Player
                                              Settings(_style), transform.position.ToNumerics(),
                                              transform.forward.ToNumerics());
             _diagonal = Mathf.Clamp(_plan.ApproachAngleDegrees / 90f, 0f, maxDiagonalBlend);
-            _pathPoints.Clear();
-            _pathSamples.Clear();
-            _plan.Path.Sample(_pathSamples, 32);
-            foreach (var p in _pathSamples) _pathPoints.Add(p.ToUnity());
+            // Until foot contact the character animates every fixed step, so the contact lands on an exact step.
+            character.FixedStepAnimation = true;
 
             if (log)
                 Debug.Log($"[FiFini] Kick: {_style}, approach {_plan.ApproachAngleDegrees:F0}° (spin {sideSpin:F0} rad/s), " +
@@ -233,6 +229,7 @@ namespace Fifini.Runtime.Player
             _onContact = null;
             _calibrate = false;
             if (character == null) return;
+            character.FixedStepAnimation = false;
             if (character.FootIk != null) character.FootIk.ClearGoals();
             character.SetBool(PlayerAnimatorIds.RunningHash, false);
             character.ResetTrigger(PlayerAnimatorIds.KickHash);
@@ -356,7 +353,6 @@ namespace Fifini.Runtime.Player
 
         void OnAnimated(float dt)
         {
-            if (_phase == Phase.RunUp && OverlaysOn()) DebugLines.Polyline(_pathPoints, new Color(1f, 0.9f, 0.2f));
             if (_phase != Phase.Kick && _phase != Phase.FollowThrough) return;
             if (_kickJustStarted) _kickJustStarted = false;
             else _kickElapsed += dt;
@@ -396,6 +392,7 @@ namespace Fifini.Runtime.Player
             _contacted = true;
             _calibrate = true;
             _phase = Phase.FollowThrough;
+            character.FixedStepAnimation = false; // the follow-through is visual only: once per rendered frame
             var callback = _onContact;
             _onContact = null;
             if (log)
@@ -419,12 +416,6 @@ namespace Fifini.Runtime.Player
             var clip = _plan.WorldToClip(measured.ToNumerics());
             if (_profile.Calibrate(clip, calibrationRate) && log)
                 Debug.Log($"[FiFini] {_profile.Name}: contact point calibrated to {_profile.ContactPoint.ToUnity():F3}", this);
-        }
-
-        static bool OverlaysOn()
-        {
-            var host = SimulationHost.Instance;
-            return host != null && host.Settings != null && host.Settings.Has(Fifini.Core.Settings.DebugOverlays.Skeleton);
         }
     }
 }
