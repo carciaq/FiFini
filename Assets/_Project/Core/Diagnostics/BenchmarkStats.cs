@@ -105,11 +105,18 @@ namespace Fifini.Core.Diagnostics
             return list;
         }
 
+        /// <summary>True when the run was recorded inside the Unity editor (much slower C# than a build).</summary>
+        public bool IsEditor { get; set; }
+
+        /// <summary>"editor", "development" or "release"; written on every CSV row.</summary>
+        public string BuildType { get; set; } = "unknown";
+
         public const string CsvHeader =
-            "time_s,segment,frame_ms,cpu_ms,gpu_ms,sim_steps,sim_ms,cloth_particles,cloth_springs,grass_blades,solver_iterations";
+            "time_s,segment,frame_ms,cpu_ms,gpu_ms,sim_steps,sim_ms,cloth_particles,cloth_springs,grass_blades,solver_iterations,is_editor,build_type";
 
         public string ToCsv()
         {
+            string runColumns = (IsEditor ? "1" : "0") + "," + CsvField(BuildType ?? "unknown");
             var sb = new StringBuilder(64 + _frames.Count * 72);
             sb.Append(CsvHeader).Append('\n');
             var c = CultureInfo.InvariantCulture;
@@ -125,7 +132,8 @@ namespace Fifini.Core.Diagnostics
                   .Append(f.ClothParticles.ToString(c)).Append(',')
                   .Append(f.ClothSprings.ToString(c)).Append(',')
                   .Append(f.GrassBlades.ToString(c)).Append(',')
-                  .Append(f.SolverIterations.ToString(c)).Append('\n');
+                  .Append(f.SolverIterations.ToString(c)).Append(',')
+                  .Append(runColumns).Append('\n');
             }
             return sb.ToString();
         }

@@ -1,7 +1,8 @@
 # FiFini — Contracts
 
 The shared interfaces, conventions and folder ownership that every workstream codes against.
-Changing anything listed here requires a change on `main` first (see `CLAUDE.md`).
+Changing anything listed here requires a change on the integration branch first (`scoreHero` for the game
+refactor, see `CLAUDE.md` and `docs/GAME_PLAN.md`).
 
 ## 1. Conventions
 
@@ -38,6 +39,8 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   `TimeScale`, `Paused`, `Time`, `StepCount`, `Alpha` (render interpolation), event `AfterStep(dt, time)`, `Reset()`.
   - (D) Non-finite or negative real deltas and time scales advance nothing; when `MaxStepsPerAdvance` is hit the
     rest of the backlog is dropped (counted in `DroppedSteps`) instead of piling up (spiral-of-death guard).
+  - (G0) `SimClock.DefaultMaxStepsPerAdvance = 3` (was 8): real time down to 40 fps at 120 Hz, below that the
+    simulation runs slightly slower than real time. `SimulationHost` exposes it as `maxStepsPerFrame`.
   - (D) `StepObserver` (`ISimStepObserver { BeforeStep(system); AfterStep(system) }`): called around every
     system's step; the runtime uses it for per-system ProfilerMarkers and timings.
 
@@ -104,14 +107,36 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   `GrassDensity`). The UI writes it; systems read it every step (no caching of values).
 - Enums: `ShadingMode { Flat, Gouraud, Phong, Pbr }`, `FocusTarget { Full, Flag, Net, Player, Ball, Grass }`,
   `DebugOverlays` flags, `SimQuality`.
+  - **(G0) Deprecated on `scoreHero`:** `SimSettings.Shading`, `Focus`, `Overlays`, `Has(...)` and the enums
+    `ShadingMode`, `FocusTarget`, `DebugOverlays`. G1a deletes them together with their users. They are not marked
+    `[Obsolete]` because `Core.Compat` treats warnings as errors and Core itself still uses them. New code must not use them.
 - (D) `SimQualityPreset.For(level)` / `Shared(level)`: what Low/High mean — `Grass` (`GrassQualityProfile`),
   cloth `ClothIterationScale`, `ShirtIterationScale`, `FlagResolutionScale`, `NetCellSizeScale`, and URP
   `ShadowDistance`, `ShadowCascades`, `ShadowResolution`, `SoftShadows`, `SoftShadowQuality`, `Ssao`, `Msaa`,
   `RenderScale`, `AdditionalLightsPerObject`, `Bloom`, `PostExtras`.
 
+### Game (G) — `Fifini.Core.Game` (declared by G0; implementations per `docs/GAME_PLAN.md`)
+- `GamePhase { Menu, LevelIntro, Aim, RunUp, Flight, Result, LevelComplete, LevelFailed, GameOver }` (pause is a
+  flag, not a phase). `GameRules.StartingLives = 3`.
+- `IGameSession` (G2b implements `GameSession`): `Levels`, `Phase`, `Lives`, `Goals` (the score: every goal counts),
+  `LevelIndex`, `CurrentLevel`, `ShotIndex`, `ShotsLeft`, `TargetGoals`; `StartRun()`, `BeginShots()`,
+  `SetShotPhase(RunUp|Flight)`, `ReportShot(ShotResult)`, `Continue()`, `ReturnToMenu()`; events `PhaseChanged(old, new)`,
+  `ShotResolved(result)`, `LevelCompleted(level)`, `LevelFailed(level, livesLeft)`, `GameOver(totalGoals)`.
+  Failing a level target costs one life and restarts the level; 0 lives = game over.
+- `ShotResult { Outcome (ShotOutcome), GoalMouthUv, IsGoal }`, `ShotResult.Goal(uv)`, `ShotResult.Miss(outcome)`.
+- `LevelDefinition` (`Id`, `Title`, `Type`, `Corner`, `BallPosition`, `ShotsAllowed`, `Target`, `WallPlayers`,
+  `Goalkeeper`, `KeeperSkill`, `KeeperReaction`, `WindSpeed`, `WindDirectionDegrees`, `Validate()`),
+  `LevelTarget { GoalsNeeded, Zone }`, `GoalZone { UMin, UMax, VMin, VMax; Contains(uv); IsValid; ToGoalMouthUv(point) }`
+  — u, v as in `PitchGeometry.GoalMouthPoint`.
+- Shot input: `SwipeSample { Screen (÷ screen height, origin bottom-left), Time }`, `ShotSwipe` (`Add`, `Duration`,
+  `Chord`, `PathLength`), `ShotIntent { Direction, Power 0..1, Curve −1..1 (+ = kicker's right), Lift 0..1; Clamped() }`,
+  `ShotContext { BallPosition, AimForward, ScreenRight; BehindBall(pos) }`, `ShotLaunch { Velocity, AngularVelocity }`,
+  `IShotMapper.Map(swipe, context) → ShotIntent`, `IShotLaunchModel.ToLaunch(intent, context, ball) → ShotLaunch` (G2a).
+
 ### Diagnostics (D) — `Fifini.Core.Diagnostics`
 - `SimSystem` enum, `SystemTimings` (per-system ms per frame), `BenchmarkSchedule` / `BenchmarkSegment`,
-  `BenchmarkRecording` (`Add`, `Summarize` avg/p95/p99/worst, `ToCsv`, `SummaryText`).
+  `BenchmarkRecording` (`Add`, `Summarize` avg/p95/p99/worst, `ToCsv`, `SummaryText`; (G0) `IsEditor`, `BuildType`
+  written as the CSV columns `is_editor`, `build_type`).
 
 ## 4. Runtime API (stable members)
 
@@ -135,6 +160,11 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   hide when a real actor exists. C1's `KickSequence`, `GoalkeeperController` and `PlayerWall` use priority 10.
 - `SetPieceDirector.Instance`: `Kick()`, `ResetToSetup()`, `ResolveActors()`. It listens to B6's `SetPieceUIHooks`.
 
+### Game (G) — `Fifini.Runtime.Game`
+- `IGameDirector { Session; Paused; StartRun(); ReturnToMenu() }` (G2c implements `GameDirector`).
+- `GameDirectorLocator.Current` / `Set(director)` / `Clear(director)` / event `Changed`: the director registers in
+  `OnEnable` and clears in `OnDisable`; HUD, cameras and feel find it here and listen to `Session` events.
+
 ### Diagnostics (D) — `Fifini.Runtime.Diagnostics`
 - `DebugToggles.TestInputs` (developer test keys: on in the editor, off in builds unless `-fifiniDebug`),
   `DebugToggles.PerfHud` (F9).
@@ -155,7 +185,7 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
 - `ISceneBuildStep { int Order; string Name; void Build(SceneBuildContext) }`, discovered automatically.
 - Each workstream adds its own steps in its own folder, inside its reserved `Order` range:
   0–99 core · 100–199 B4 · 200–299 B1 · 300–399 B2 · 400–499 B3 · 500–599 B5 · 600–699 B6 ·
-  700–799 C1 · 800–899 C2 · 900–999 C3 · 1000–1099 D.
+  700–799 C1 · 800–899 C2 · 900–999 C3 · 1000–1099 D · 1100–1199 Game.
 - `SceneBuildContext`: root transforms (`Simulation`, `Environment`, `Lighting`, `Pitch`, `Goal`, `Props`,
   `Characters`, `Cameras`, `UI`) and a registry (`Register/Get` with keys from `SceneKeys`).
 
@@ -173,6 +203,19 @@ UI scripts live under `Runtime/UI` (same assembly) with `.uxml`/`.uss` files in 
   read them in `FifiniGrassAdditionalLights` (GrassLighting.hlsl). These lights cast no shadows on grass.
 
 ## 7. Ownership
+
+On `scoreHero`, each task in `docs/GAME_PLAN.md` § 4 lists the folders it owns for its phase; that list wins over
+this table while the phase runs. New game folders:
+
+| Area | Folders |
+|---|---|
+| Game Core | `Core/Game` — `Shot*` files: G2a · `Game*`, `Level*` files: G2b (G3c: level data) · contracts: G0 |
+| Game Runtime | `Runtime/Game` — `Input/` G2a · `GameDirector.cs` G2c · `Cameras/` G2d · `UI/` G3a · `Feel/` G3b · `Zones/` G3c · `IGameDirector.cs`: G0 |
+| Game Editor | `Editor/Game` (scene steps, order range **1100–1199**) |
+| Game UI | `Assets/_Project/UI/Game` |
+| Game tests | `Core.Tests/Game*Tests.cs`, `Tests/EditMode/Game/` |
+
+Original workstream table (still valid for folders not listed in the game plan):
 
 | Workstream | Folders it owns (create inside them freely) |
 |---|---|

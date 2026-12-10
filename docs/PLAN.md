@@ -1,5 +1,8 @@
 # FiFini — Implementation Plan
 
+> **On branch `scoreHero` this is background only.** The game refactor follows `docs/GAME_PLAN.md`; this file
+> describes the original course demo that `main` contains.
+
 Interactive, realistic 3D football **set-piece simulator** (corner, penalty, free kick)
 that shows visual computing techniques working together: mass-spring cloth (net, corner flag,
 player shirt), reactive grass blades, a wind field that varies in space and time, ball physics

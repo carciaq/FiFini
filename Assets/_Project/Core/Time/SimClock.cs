@@ -13,14 +13,21 @@ namespace Fifini.Core.Time
         readonly List<ISimulated> _systems = new List<ISimulated>();
         float _accumulator;
 
-        public SimClock(float fixedDt = 1f / 120f, int maxStepsPerAdvance = 8)
+        /// <summary>
+        /// Default cap of steps per <see cref="Advance"/>. At 120 Hz, 3 steps keep real time down to 40 fps; a slower
+        /// frame makes the simulation run slightly slower than real time instead of piling up more steps per frame
+        /// (with 8, a 25 ms step made every frame 200 ms long — the "spiral of death" seen in the Stage D benchmark).
+        /// </summary>
+        public const int DefaultMaxStepsPerAdvance = 3;
+
+        public SimClock(float fixedDt = 1f / 120f, int maxStepsPerAdvance = DefaultMaxStepsPerAdvance)
         {
             if (fixedDt <= 0f) throw new ArgumentOutOfRangeException(nameof(fixedDt));
             FixedDt = fixedDt;
             MaxStepsPerAdvance = maxStepsPerAdvance;
         }
 
-        int _maxSteps = 8;
+        int _maxSteps = DefaultMaxStepsPerAdvance;
 
         /// <summary>Simulated seconds per step.</summary>
         public float FixedDt { get; }
