@@ -40,6 +40,14 @@ namespace Fifini.Core.SetPieces
         public bool HitWall { get; private set; }
         public bool KeeperSaved { get; private set; }
 
+        /// <summary>True once the ball centre has crossed the goal-line plane (z = 0) toward the goal.</summary>
+        public bool CrossedGoalLine { get; private set; }
+
+        /// <summary>Ball centre where it last crossed the plane z = 0 toward the goal (interpolated between the two
+        /// step positions around the crossing). Only meaningful when <see cref="CrossedGoalLine"/> is true; for a goal,
+        /// <c>GoalZone.ToGoalMouthUv(GoalLinePoint, radius)</c> gives where it went in.</summary>
+        public Vector3 GoalLinePoint { get; private set; }
+
         /// <summary>Starts tracking a new shot.</summary>
         public void Begin(IEnumerable<ICollisionShape> goalFrame, IEnumerable<ICollisionShape> wall, float ballRadius)
         {
@@ -50,6 +58,8 @@ namespace Fifini.Core.SetPieces
             _radius = ballRadius;
             _closest = float.PositiveInfinity;
             HitFrame = HitWall = KeeperSaved = false;
+            CrossedGoalLine = false;
+            GoalLinePoint = Vector3.Zero;
             Outcome = ShotOutcome.None;
             _started = true;
         }
@@ -82,6 +92,12 @@ namespace Fifini.Core.SetPieces
         {
             if (!_started || Decided) return Outcome;
 
+            if (TryCrossPlaneZ(previous, current, 0f, out Vector3 onLine))
+            {
+                CrossedGoalLine = true;
+                GoalLinePoint = onLine;
+            }
+
             // Whole ball over the goal line: centre at Z = −radius.
             float line = -_radius;
             if (previous.Z > line && current.Z <= line)
@@ -90,7 +106,16 @@ namespace Fifini.Core.SetPieces
                 Vector3 p = Vector3.Lerp(previous, current, f);
                 bool between = MathF.Abs(p.X) < PitchGeometry.GoalWidth / 2f;
                 bool under = p.Y < PitchGeometry.GoalHeight;
-                if (between && under) Outcome = ShotOutcome.Goal;
+                if (between && under)
+                {
+                    Outcome = ShotOutcome.Goal;
+                    if (!CrossedGoalLine)
+                    {
+                        // Started behind z = 0 (cannot happen for a real set piece): use this crossing instead.
+                        CrossedGoalLine = true;
+                        GoalLinePoint = new Vector3(p.X, p.Y, 0f);
+                    }
+                }
                 else Outcome = Missed(under ? ShotOutcome.Wide : ShotOutcome.Over);
                 return Outcome;
             }
@@ -102,6 +127,21 @@ namespace Fifini.Core.SetPieces
             bool away = dist > _closest + AwayDistance;
             if (stopped || away) Outcome = Missed(ShotOutcome.Wide);
             return Outcome;
+        }
+
+        /// <summary>
+        /// True if the segment <paramref name="previous"/> → <paramref name="current"/> crosses the plane
+        /// z = <paramref name="planeZ"/> moving toward −Z (from in front of it to on/behind it); <paramref name="point"/>
+        /// is the linear interpolation at the plane (its Z is exactly <paramref name="planeZ"/>).
+        /// </summary>
+        public static bool TryCrossPlaneZ(Vector3 previous, Vector3 current, float planeZ, out Vector3 point)
+        {
+            point = default;
+            if (!(previous.Z > planeZ && current.Z <= planeZ)) return false;
+            float f = (previous.Z - planeZ) / (previous.Z - current.Z);
+            point = Vector3.Lerp(previous, current, f);
+            point.Z = planeZ;
+            return true;
         }
 
         /// <summary>Forces a decision (e.g. when the flight times out).</summary>
