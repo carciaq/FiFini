@@ -4,11 +4,12 @@ using UnityEngine.Rendering.Universal;
 
 namespace Fifini.EditorTools.Stadium
 {
-    /// <summary>B4 · 100: URP tuning + SSAO, global post-processing volume, procedural sky, camera post FX.</summary>
+    /// <summary>B4 · 100: URP tuning (game quality preset, no SSAO), global post-processing volume, procedural sky,
+    /// camera post FX.</summary>
     public sealed class RenderSettingsBuildStep : ISceneBuildStep
     {
         public int Order => 100;
-        public string Name => "B4 Render settings (URP, SSAO, volume, sky)";
+        public string Name => "B4 Render settings (URP game preset, volume, sky)";
 
         public void Build(SceneBuildContext ctx)
         {

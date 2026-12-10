@@ -27,9 +27,9 @@ namespace Fifini.Core.Tests
         {
             var lo = SimQualityPreset.Low();
             var hi = SimQualityPreset.High();
-            Assert.True(lo.Grass.DensityScale <= hi.Grass.DensityScale);
-            Assert.True(lo.Grass.BladeFarDistance <= hi.Grass.BladeFarDistance);
-            Assert.True(lo.Grass.MaxBlades <= hi.Grass.MaxBlades);
+            Assert.True(lo.Grass.ValidShellCount <= hi.Grass.ValidShellCount);
+            Assert.True(lo.Grass.StrandsPerMetre <= hi.Grass.StrandsPerMetre);
+            Assert.True(lo.Grass.ShellFadeDistance <= hi.Grass.ShellFadeDistance);
             Assert.True(lo.ClothIterationScale <= hi.ClothIterationScale);
             Assert.True(lo.ShirtIterationScale <= hi.ShirtIterationScale);
             Assert.True(lo.FlagResolutionScale <= hi.FlagResolutionScale);
@@ -37,6 +37,8 @@ namespace Fifini.Core.Tests
             Assert.True(lo.ShadowDistance <= hi.ShadowDistance);
             Assert.True(lo.ValidCascades <= hi.ValidCascades);
             Assert.True(lo.ShadowResolution <= hi.ShadowResolution);
+            Assert.False(lo.SoftShadows && !hi.SoftShadows);
+            Assert.False(lo.DepthTexture && !hi.DepthTexture);
             Assert.True(lo.SoftShadowQuality <= hi.SoftShadowQuality);
             Assert.True(lo.ValidMsaa <= hi.ValidMsaa);
             Assert.True(lo.RenderScale <= hi.RenderScale);
@@ -99,8 +101,55 @@ namespace Fifini.Core.Tests
         [Fact]
         public void LowGrassMatchesB3Profile()
         {
-            Assert.Equal(Grass.GrassQualityProfile.Low().MaxBlades, SimQualityPreset.Low().Grass.MaxBlades);
-            Assert.Equal(Grass.GrassQualityProfile.High().MaxBlades, SimQualityPreset.High().Grass.MaxBlades);
+            Assert.Equal(Grass.GrassQualityProfile.Low().ShellCount, SimQualityPreset.Low().Grass.ShellCount);
+            Assert.Equal(Grass.GrassQualityProfile.High().ShellCount, SimQualityPreset.High().Grass.ShellCount);
+        }
+
+        [Fact]
+        public void HighIsTheGamePreset()
+        {
+            // G1d: one "Game" quality tuned for 60 fps (GAME_PLAN § 4).
+            var hi = SimQualityPreset.High();
+            Assert.Equal(2048, hi.ValidShadowResolution);
+            Assert.Equal(2, hi.ValidCascades);
+            Assert.InRange(hi.ShadowDistance, 50f, 70f);
+            Assert.True(!hi.SoftShadows || hi.SoftShadowQuality == 1, "soft shadows low or off");
+            Assert.False(hi.Ssao);
+            Assert.InRange(hi.ValidMsaa, 1, 2);
+            Assert.True(hi.Bloom);
+            Assert.InRange(hi.AdditionalLightsPerObject, 1, 4);
+            Assert.False(hi.DepthTexture);
+            Assert.Equal(1f, hi.RenderScale);
+        }
+
+        [Theory]
+        [InlineData(0, 1)]
+        [InlineData(1, 1)]
+        [InlineData(2, 2)]
+        [InlineData(3, 2)]
+        [InlineData(4, 4)]
+        [InlineData(9, 4)]
+        public void CascadesAreAValidCount(int requested, int expected)
+        {
+            Assert.Equal(expected, new SimQualityPreset { ShadowCascades = requested }.ValidCascades);
+        }
+
+        [Theory]
+        [InlineData(2048, 2048)]
+        [InlineData(3000, 2048)]
+        [InlineData(100, 256)]
+        [InlineData(99999, 8192)]
+        public void ShadowResolutionIsAPowerOfTwoUrpAccepts(int requested, int expected)
+        {
+            Assert.Equal(expected, new SimQualityPreset { ShadowResolution = requested }.ValidShadowResolution);
+        }
+
+        [Fact]
+        public void CascadeSplitIsClamped()
+        {
+            Assert.Equal(0.3f, SimQualityPreset.High().ValidCascade2Split, 5);
+            Assert.Equal(0.95f, new SimQualityPreset { Cascade2Split = 3f }.ValidCascade2Split, 5);
+            Assert.Equal(0.3f, new SimQualityPreset { Cascade2Split = float.NaN }.ValidCascade2Split, 5);
         }
 
         // ---------------------------------------------------------------- benchmark statistics

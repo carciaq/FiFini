@@ -34,25 +34,33 @@ namespace Fifini.Core.Tests
         public void GrassHlslConstantsMatchCore()
         {
             string hlsl = ProjectFile("Rendering/Grass/GrassCommon.hlsl");
-            Assert.Equal(GrassLod.FarFadeFraction, HlslDefine(hlsl, "FIFINI_GRASS_FAR_FADE_FRACTION"));
-            Assert.Equal(GrassLod.MaxWidthCompensation, HlslDefine(hlsl, "FIFINI_GRASS_MAX_WIDTH_COMPENSATION"));
             Assert.Equal(GrassBending.MaxBend, HlslDefine(hlsl, "FIFINI_GRASS_MAX_BEND"));
             Assert.Equal(GrassBending.DragResponse, HlslDefine(hlsl, "FIFINI_GRASS_DRAG_RESPONSE"));
             Assert.Equal(GrassBending.Overshoot, HlslDefine(hlsl, "FIFINI_GRASS_OVERSHOOT"));
             Assert.Equal(GrassBending.SwayLag, HlslDefine(hlsl, "FIFINI_GRASS_SWAY_LAG"));
-            Assert.Equal(GrassBending.MaxTotalBend, HlslDefine(hlsl, "FIFINI_GRASS_MAX_TOTAL_BEND"));
+            Assert.Equal(GrassLod.FadeStartFraction, HlslDefine(hlsl, "FIFINI_GRASS_FADE_START_FRACTION"));
         }
 
         [Fact]
-        public void TrampleStampLiteralsMatchCore()
+        public void BendFormulaMatchesCore()
         {
+            // The HLSL body of FifiniGrassBend must use the same formula as GrassBending.TipOffset.
             string hlsl = ProjectFile("Rendering/Grass/GrassCommon.hlsl");
-            string cs = ProjectFile("Core/Wind/Grass/TrampleModel.cs");
-            foreach (var literal in new[] { "0.5", "0.75", "0.6", "0.8", "0.2", "1e-4" })
-            {
-                Assert.Contains(literal, hlsl);
-                Assert.Contains(literal, cs);
-            }
+            Assert.Contains("windNow.xz + FIFINI_GRASS_OVERSHOOT * (windNow.xz - windLagged.xz)", hlsl);
+            Assert.Contains("FIFINI_GRASS_MAX_BEND * (1.0 - exp(-FIFINI_GRASS_DRAG_RESPONSE * speed2 / max(0.05, stiffness)))", hlsl);
+            Assert.Contains("1.0 - t * t * (3.0 - 2.0 * t)", hlsl);     // DistanceFade smoothstep
+        }
+
+        [Fact]
+        public void ShellShaderUsesSharedWindAndCoreConventions()
+        {
+            string shader = ProjectFile("Rendering/Grass/GrassShell.shader");
+            Assert.Contains("Rendering/Shared/FifiniNoise.hlsl", shader);
+            Assert.Contains("FifiniWind(", shader);
+            Assert.Contains("FIFINI_GRASS_SWAY_LAG", shader);
+            Assert.Contains("i.data.xy * (h * h)", shader);                // GrassBending.ShellOffset: quadratic in h
+            Assert.DoesNotContain("FIFINI_SHADING", shader);
+            Assert.DoesNotContain("FIFINI_SHADING", ProjectFile("Rendering/Grass/GrassLighting.hlsl"));
         }
 
         [Fact]
