@@ -17,8 +17,8 @@ namespace Fifini.Runtime.Game
     /// with the recorded <see cref="ShotSwipe"/>. Right click or Esc while dragging cancels. A trail
     /// (<see cref="LineRenderer"/>) follows the pointer while dragging.
     /// <para>This component never kicks the ball: the director (G2c) listens to <see cref="SwipeCompleted"/>, maps the
-    /// swipe with <see cref="SwipeShotMapper"/> + <see cref="ShotLaunchModel"/> (context from
-    /// <see cref="BuildContext"/>) and plays the run-up. Turn <see cref="AcceptInput"/> off outside the Aim phase.</para>
+    /// swipe with <see cref="DrawnShotSolver"/> (camera from <see cref="TryGetAimView"/>; without one, with
+    /// <see cref="SwipeShotMapper"/> + <see cref="ShotLaunchModel"/> and <see cref="BuildContext"/>) and plays the run-up. Turn <see cref="AcceptInput"/> off outside the Aim phase.</para>
     /// <para>Sample positions are pixels ÷ <see cref="Screen.height"/> (origin bottom-left), times are unscaled real
     /// seconds (a slow-motion time scale must not change the shot power).</para>
     /// </summary>
@@ -169,6 +169,26 @@ namespace Fifini.Runtime.Game
             context.AimForward = new NVector3(f.x, 0f, f.z);
             context.ScreenRight = new NVector3(r.x, 0f, r.z);
             return context;
+        }
+
+        /// <summary>
+        /// The aim camera as <see cref="DrawnShotSolver"/> needs it, so the drawn line can be projected onto the goal.
+        /// False without a (perspective) camera. Swipe samples are measured over the whole screen, like this pose.
+        /// </summary>
+        public bool TryGetAimView(out GameCameraPose pose, out float aspect)
+        {
+            pose = default;
+            aspect = Screen.width / (float)Mathf.Max(1, Screen.height);
+            var cam = AimCamera;
+            if (cam == null || cam.orthographic || aspect <= 0f) return false;
+            Vector3 p = cam.transform.position, f = cam.transform.forward;
+            var position = new NVector3(p.x, p.y, p.z);
+            var forward = new NVector3(f.x, f.y, f.z);
+            pose = new GameCameraPose
+            {
+                Position = position, Forward = forward, LookPoint = position + forward, VerticalFov = cam.fieldOfView,
+            };
+            return true;
         }
 
         /// <summary>True if a press at <paramref name="screen"/> (pixels) is on the ball.</summary>

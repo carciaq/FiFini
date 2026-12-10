@@ -60,6 +60,7 @@ namespace Fifini.Runtime.Game
         GameSession _session;
         readonly SwipeShotMapper _mapper = new SwipeShotMapper();
         readonly ShotLaunchModel _launchModel = new ShotLaunchModel();
+        readonly DrawnShotSolver _drawnShot = new DrawnShotSolver();
         bool _paused;
         bool _shotPending;
         float _phaseTime;
@@ -428,9 +429,23 @@ namespace Fifini.Runtime.Game
 
             ShotContext context = swipeInput.BuildContext();
             context.BallPosition = ball.Simulator.State.Position;
-            _lastIntent = _mapper.Map(swipe, context);
             BallParams ballParams = ball.Simulator.Params;
-            ShotLaunch launch = _launchModel.ToLaunch(_lastIntent, context, ballParams);
+            ShotLaunch launch;
+            if (swipeInput.TryGetAimView(out GameCameraPose view, out float aspect))
+            {
+                // The ball goes where the line ends on the goal and bends as much as the line does.
+                DrawnShot shot = _drawnShot.Solve(swipe, view, aspect, context.BallPosition, _mapper, _launchModel, ballParams, MeanWind());
+                launch = shot.Launch;
+                _lastIntent = shot.Intent;
+                if (logEvents)
+                    Debug.Log($"[FiFini] Line → target ({shot.Target.X:F2}, {shot.Target.Y:F2}, {shot.Target.Z:F2}) m" +
+                              $"{(shot.Reached ? "" : ", out of range")}, bend {shot.DrawnBulge:F3} drawn / {shot.FlightBulge:F3} flown");
+            }
+            else
+            {
+                _lastIntent = _mapper.Map(swipe, context);
+                launch = _launchModel.ToLaunch(_lastIntent, context, ballParams);
+            }
 
             if (logEvents)
                 Debug.Log($"[FiFini] Swipe → power {_lastIntent.Power:F2}, curve {_lastIntent.Curve:+0.00;-0.00}, lift {_lastIntent.Lift:F2}; " +
@@ -445,6 +460,14 @@ namespace Fifini.Runtime.Game
                 _shotPending = false;
                 setPieces.PrepareShot();
             }
+        }
+
+        /// <summary>Mean wind of the level (no gusts), m/s.</summary>
+        static System.Numerics.Vector3 MeanWind()
+        {
+            var host = SimulationHost.Find();
+            var wind = host != null && host.Settings != null ? host.Settings.Wind : null;
+            return wind != null ? Fifini.Core.Math.VectorUtil.HeadingToDirection(wind.DirectionDegrees) * wind.Speed : System.Numerics.Vector3.Zero;
         }
 
         void OnBallLaunched(float time)

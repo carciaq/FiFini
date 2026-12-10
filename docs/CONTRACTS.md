@@ -104,6 +104,9 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
 - C2 logic (stable since stage C): `SetPieceRules` (legal zones, snapping), `FreeKickWall` (9.15 m wall),
   `SetPieceSequence : ISimulated` (the phase machine), `GoalkeeperBrain` / `KeeperAction { Stay, DiveLeft,
   DiveRight, Jump }`, `ShotOutcomeTracker`, `ShotPlanner`.
+  - `GoalkeeperBrain.SaveChance(skill, difficulty)` = skill^k: easy balls (near him or slow) are saved by almost any keeper,
+    skill decides the ones at the edge of his reach. 0 = never saves, 1 = saves everything reachable. When he is beaten by
+    a ball in reach, `KeeperDecision.Intercept` stays short of it (`BeatenShortfall`).
   - (G2c) `ShotOutcomeTracker.CrossedGoalLine` / `GoalLinePoint` (ball centre where it last crossed z = 0 toward the
     goal, interpolated between steps) and static `TryCrossPlaneZ(prev, cur, planeZ, out point)`. The game turns a goal's
     `GoalLinePoint` into `ShotResult.GoalMouthUv` with `GoalZone.ToGoalMouthUv`.
@@ -163,16 +166,23 @@ Game UI scripts live under `Runtime/Game/UI` (same assembly) with `.uxml`/`.uss`
   check). Aim range = 40° × 11 m / distance (min 12°, sensitivity scaled with it); corners also get more side spin
   (90 rad/s, spin ratio 0.6) and a 20° top launch angle. Penalties keep the G2a defaults.
   (G3c) Corners: `CornerMaxAimAngleDegrees` = 10° (sensitivity scaled with it), `CornerMaxSideSpin` = 100 rad/s.
+- `DrawnShotSolver.Solve(swipe, GameCameraPose, aspect, ball, mapper, model, ballParams, wind) → DrawnShot { Launch, Intent,
+  Target, Reached, DrawnBulge, FlightBulge }`: what the game uses for a swipe. The end of the line is projected through the
+  aim camera onto the goal plane (`TargetPoint`; corners: the plane facing the ball, with a small `CornerAssist`), the ball
+  is aimed there with `ShootingShotSolver`, and the side spin is chosen so its path on screen bends as much as the line.
+  Power still comes from `SwipeShotMapper`. Half of the mean wind is compensated (`WindCompensation`).
+  `SwipeShotInput.TryGetAimView(out pose, out aspect)` gives the camera; without one the game falls back to
+  `SwipeShotMapper` + `ShotLaunchModel`.
 - (G3c) `LevelPlayability.Estimate(level[, tuning], ball, grid…) → LevelPlayabilityResult { Total, OpenGoals, OpenZoneGoals,
   PastWallGoals, ExpectedGoals, ExpectedZoneGoals; OpenGoalShare, OpenZoneShare, PastWallShare, GoalShare, ZoneShare }`,
   `EstimateAll(levels)`, `WallJumpDelay`: the `Sweep` grid (same open-goal counts) plus the level's `FreeKickWall`
   (runtime layout, jumping with `FreeKickWall.JumpProfile` from 0.05 s after contact; a touch = blocked) and
   `GoalkeeperBrain.Decide` (reaction, dive reach/time, skill), each goal past the wall weighted by 1 − `SaveProbability`
   (expected value, no seed). `ZoneShare` = what the level target needs. The goal frame is not modelled. The catalog's
-  bands are asserted in `Core.Tests/GameLevelPlayabilityTests.cs` (target share ≥ 4% × 0.25^(i/(n−1)), at most 1.3× easier
-  than the level before, last 4 harder than first 4, penalties ≤ 45%, corners ≥ 2%, zones ≥ 1%).
+  bands are asserted in `Core.Tests/GameLevelPlayabilityTests.cs` (target share ≥ 4% × 0.2^(i/(n−1)), at most 1.3× easier
+  than the level before, last 4 harder than first 4, penalties ≤ 45%, corners ≥ 2%, zones ≥ 0.8%).
 - (G3c) `LevelCatalog` zone helpers: `TopCornerPositiveX`, `TopCornerNegativeX`, `NearPostHalfPositiveX`, `UpperBand`
-  (v ≥ 0.45), `HighSideNegativeX` (u ≤ 0.5, v ≥ 0.35).
+  (v ≥ 0.45), `HighSideNegativeX` (u ≤ 0.5, v ≥ 0.3).
 - Game cameras (G2d), pure math: `GameCameraFraming` (`AimAxis(ball)`, `WideFactor(ball)`, `AimPose(ball, settings, bounds)`,
   `FlightPose(ball, axis, …)`, `GoalPose(goalMouthUv, …)`, `OverviewPose(time, …)`, `ViewportPoint`, `IsInView`, `HorizontalFov`,
   `GoalCentre`), `GameCameraPose { Position, Forward, LookPoint, VerticalFov; LookingAt(...) }`,
